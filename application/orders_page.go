@@ -351,7 +351,7 @@ func (ui *DesktopUI) layoutShipDateModal(gtx layout.Context) layout.Dimensions {
 		ui.startMoveSelectedOrdersToProcessing(expectedShipTimestamp(selected))
 		ui.invalidate()
 	}
-	return modalPanel(gtx, ui, "Edit ship date", func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, "Edit ship date", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		children := []layout.FlexChild{
 			layout.Rigid(bodyText(ui.theme, "Select the date you expect to ship the selected orders.", mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(8)}.Layout),
@@ -518,7 +518,7 @@ func (ui *DesktopUI) layoutOrderExportMenu(gtx layout.Context) layout.Dimensions
 	}
 	if !ui.orders.view.exportDialog.configuring {
 		ui.handleOrderExportScopeControls(gtx)
-		return modalPanel(gtx, ui, "Export orders", func(gtx layout.Context) layout.Dimensions {
+		return modalPanel(gtx, ui, "Export orders", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(bodyText(ui.theme, "Choose which orders to export.", mutedTextColor)),
 				layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
@@ -552,7 +552,7 @@ func (ui *DesktopUI) layoutOrderExportMenu(gtx layout.Context) layout.Dimensions
 		})
 		ui.invalidate()
 	}
-	return modalPanel(gtx, ui, "Configure export", func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, "Configure export", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(bodyText(ui.theme, "Export "+orderExportKindLabel(ui.orders.view.exportDialog.kind)+".", mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
@@ -584,7 +584,7 @@ func (ui *DesktopUI) layoutOrderExportProgressDialog(gtx layout.Context) layout.
 		title = "Downloading packing slips"
 		message = "Your packing slips are being saved in Downloads. This window will close automatically when they are complete."
 	}
-	return modalPanel(gtx, ui, title, func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, title, standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(bodyText(ui.theme, message, mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
@@ -661,7 +661,7 @@ func (ui *DesktopUI) layoutCSVExportBlockedDialog(gtx layout.Context) layout.Dim
 		ui.orders.view.csvExportBlockedOpen = false
 		ui.invalidate()
 	}
-	return modalPanel(gtx, ui, "CSV export blocked", func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, "CSV export blocked", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(bodyText(ui.theme, "CSV export is not configured for this connection's Faire brand.", mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
@@ -687,7 +687,7 @@ func (ui *DesktopUI) layoutCSVExportCompletedDialog(gtx layout.Context) layout.D
 	if ui.orders.view.packingSlipsOnly {
 		title = "Packing slips complete"
 	}
-	return modalPanel(gtx, ui, title, func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, title, standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(bodyText(ui.theme, ui.orderExportCompletionMessage(), mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
@@ -736,7 +736,7 @@ func (ui *DesktopUI) layoutOrdersDataModal(gtx layout.Context) layout.Dimensions
 		action = "Delete and rebuild local order data"
 		description += " A new 30-day local history download will begin after deletion."
 	}
-	return modalPanel(gtx, ui, action, func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, action, standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(bodyText(ui.theme, description, mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),

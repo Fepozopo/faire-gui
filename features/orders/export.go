@@ -14,12 +14,14 @@ import (
 // SalesSource identifies the sales-source value required by the downstream CSV consumer.
 type SalesSource string
 
+const bscSalesSource SalesSource = "BSC"
+
 // salesSourceByBrandID maps approved Faire brand IDs to their required CSV sales-source values.
 var salesSourceByBrandID = map[faire.BrandID]SalesSource{
 	"b_wpz8vfrdu5": "21",
 	"b_56pfaass":   "ASC",
 	"b_22rl4c1962": "BJP",
-	"b_9yilp4yy":   "BSC",
+	bscBrandID:     bscSalesSource,
 	"b_53p4jwgf6g": "GTG",
 	"b_amtnu83oc0": "OAT",
 	"b_ukhf47wscj": "SM",
@@ -42,24 +44,49 @@ var CSVHeader = []string{
 	"item_sku", "item_price", "item_quantity", "sale_source", "sales_rep_name", "notes", "payout_costs_total_payout", "free_shipping_reason", "payout_costs_subtotal_after_brand_discounts", "ship_via",
 }
 
-// WriteCSV writes orders as a CSV with an optional CSVHeader row, saleSource, discounted subtotal, and derived ship_via in every data row.
-// writer receives CSV bytes, saleSource identifies each row, source supplies orders, includeHeader controls the first row, and it returns the first write or flush error; each item becomes one row while orders without items produce one row with blank item fields.
-func WriteCSV(writer io.Writer, saleSource SalesSource, source []faire.Order, includeHeader bool) error {
+// WriteCSV writes one row per exported item and a blank-item row for orders with no exported items.
+// saleSource identifies each row, includeHeader controls the first row, and edits are approved BSC cello edits bound to source. Unedited fields use the original Faire data. The result is the first write or flush error.
+func WriteCSV(writer io.Writer, saleSource SalesSource, source []faire.Order, includeHeader bool, edits []CelloEdit) error {
 	csvWriter := csv.NewWriter(writer)
 	if includeHeader {
 		if err := csvWriter.Write(CSVHeader); err != nil {
 			return err
 		}
 	}
-	for _, order := range source {
-		if len(order.Items) == 0 {
-			if err := csvWriter.Write(csvRow(order, nil, saleSource)); err != nil {
+	var edited map[int]map[int]CelloEdit
+	if saleSource == bscSalesSource && len(edits) > 0 {
+		edited = make(map[int]map[int]CelloEdit)
+		for _, edit := range edits {
+			if edited[edit.orderIndex] == nil {
+				edited[edit.orderIndex] = make(map[int]CelloEdit)
+			}
+			edited[edit.orderIndex][edit.itemIndex] = edit
+		}
+	}
+	for i, order := range source {
+		orderEdits := edited[i]
+		wroteItem := false
+		for index := range order.Items {
+			var override *CelloEdit
+			if edit, approved := orderEdits[index]; approved {
+				if edit.quantity == 0 {
+					continue
+				}
+				override = &edit
+			}
+			if err := csvWriter.Write(csvRow(order, &order.Items[index], saleSource, override)); err != nil {
 				return err
 			}
-			continue
+			wroteItem = true
 		}
-		for index := range order.Items {
-			if err := csvWriter.Write(csvRow(order, &order.Items[index], saleSource)); err != nil {
+		if edit := orderEdits[newCelloItemIndex]; edit.quantity > 0 {
+			if err := csvWriter.Write(csvRow(order, nil, saleSource, &edit)); err != nil {
+				return err
+			}
+			wroteItem = true
+		}
+		if !wroteItem {
+			if err := csvWriter.Write(csvRow(order, nil, saleSource, nil)); err != nil {
 				return err
 			}
 		}
@@ -68,9 +95,15 @@ func WriteCSV(writer io.Writer, saleSource SalesSource, source []faire.Order, in
 	return csvWriter.Error()
 }
 
-// csvRow returns the CSV values for one order, one order item when present, and the configured brand sales source.
-// It normalizes dates and money values, including the discounted subtotal, and derives the shipping service from the delivery address and subtotal.
-func csvRow(order faire.Order, item *faire.OrderItem, saleSource SalesSource) []string {
+// csvRow returns the stable CSV columns for one order and optional item. An approved cello edit supplies only the three item columns.
+// Dates, Faire-reported amounts, and shipping service use the same source order regardless of item overrides.
+func csvRow(order faire.Order, item *faire.OrderItem, saleSource SalesSource, edit *CelloEdit) []string {
+	var sku, price, quantity string
+	if edit != nil {
+		sku, price, quantity = celloSKU, FormatCents(edit.cents), strconv.FormatInt(edit.quantity, 10)
+	} else {
+		sku, price, quantity = itemSKU(item), itemPrice(item), itemQuantity(item)
+	}
 	return []string{
 		stringValue(order.ID),
 		stringValue(order.DisplayID),
@@ -92,9 +125,9 @@ func csvRow(order faire.Order, item *faire.OrderItem, saleSource SalesSource) []
 		discountPercentageValues(order.BrandDiscounts),
 		payoutCommissionBPS(order.PayoutCosts),
 		payoutCommission(order.PayoutCosts),
-		itemSKU(item),
-		itemPrice(item),
-		itemQuantity(item),
+		sku,
+		price,
+		quantity,
 		string(saleSource),
 		stringValue(order.SalesRepName),
 		stringValue(order.Notes),
@@ -194,7 +227,7 @@ func itemSKU(item *faire.OrderItem) string {
 	return stringValue(item.SKU)
 }
 
-// itemPrice returns an item's Price minor amount as a decimal amount with two decimal places.
+// itemPrice returns Faire's Price minor amount as a decimal with two decimal places, retaining the legacy format for unedited rows.
 func itemPrice(item *faire.OrderItem) string {
 	if item == nil || item.Price == nil || item.Price.AmountMinor == nil {
 		return ""

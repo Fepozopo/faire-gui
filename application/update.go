@@ -180,7 +180,7 @@ func (ui *DesktopUI) layoutUpdateModal(gtx layout.Context) layout.Dimensions {
 	if !ui.updateDialog.installing && ui.installUpdate.Clicked(gtx) {
 		ui.beginUpdateInstall()
 	}
-	return modalPanel(gtx, ui, "Update available", func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, "Update available", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		message := fmt.Sprintf("Version %s is available. You are running version %s.", ui.updateDialog.update.Version, buildinfo.Version)
 		children := []layout.FlexChild{
 			layout.Rigid(bodyText(ui.theme, message, mutedTextColor)),
@@ -214,7 +214,7 @@ func (ui *DesktopUI) layoutUpdateCheckStatusModal(gtx layout.Context) layout.Dim
 		ui.updateCheckDialog = updateCheckDialogState{}
 		ui.invalidate()
 	}
-	return modalPanel(gtx, ui, ui.updateCheckDialog.title, func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, ui.updateCheckDialog.title, standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		children := []layout.FlexChild{
 			layout.Rigid(bodyText(ui.theme, ui.updateCheckDialog.message, mutedTextColor)),
 		}

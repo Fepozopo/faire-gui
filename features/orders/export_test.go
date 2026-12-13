@@ -35,7 +35,7 @@ func TestWriteCSVUsesStableHeaderAndOneRowPerItem(t *testing.T) {
 			{SKU: faire.Ptr("SKU-2"), Price: &faire.Money{AmountMinor: faire.Ptr(int64(3400))}, Quantity: faire.Ptr(int64(1))},
 		},
 	}
-	if err := WriteCSV(&output, SalesSource("ASC"), []faire.Order{order}, true); err != nil {
+	if err := WriteCSV(&output, SalesSource("ASC"), []faire.Order{order}, true, nil); err != nil {
 		t.Fatalf("WriteCSV() error = %v", err)
 	}
 
@@ -74,7 +74,7 @@ func TestWriteCSVOmitsHeaderWhenRequested(t *testing.T) {
 	t.Parallel()
 
 	var output bytes.Buffer
-	if err := WriteCSV(&output, SalesSource("ASC"), []faire.Order{{ID: faire.Ptr(faire.OrderID("order-1"))}}, false); err != nil {
+	if err := WriteCSV(&output, SalesSource("ASC"), []faire.Order{{ID: faire.Ptr(faire.OrderID("order-1"))}}, false, nil); err != nil {
 		t.Fatalf("WriteCSV() error = %v", err)
 	}
 	rows, err := csv.NewReader(&output).ReadAll()
@@ -114,7 +114,7 @@ func TestWriteCSVSelectsShipVia(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			var output bytes.Buffer
 			order := faire.Order{Address: test.address, PayoutCosts: test.costs}
-			if err := WriteCSV(&output, "ASC", []faire.Order{order}, true); err != nil {
+			if err := WriteCSV(&output, "ASC", []faire.Order{order}, true, nil); err != nil {
 				t.Fatalf("WriteCSV(%s) error = %v", test.name, err)
 			}
 			rows, err := csv.NewReader(&output).ReadAll()
@@ -189,7 +189,7 @@ func TestWriteCSVWritesBlankItemFieldsForOrdersWithoutItems(t *testing.T) {
 	t.Parallel()
 
 	var output bytes.Buffer
-	if err := WriteCSV(&output, SalesSource("ASC"), []faire.Order{{ID: faire.Ptr(faire.OrderID("order-1"))}}, true); err != nil {
+	if err := WriteCSV(&output, SalesSource("ASC"), []faire.Order{{ID: faire.Ptr(faire.OrderID("order-1"))}}, true, nil); err != nil {
 		t.Fatalf("WriteCSV() error = %v", err)
 	}
 

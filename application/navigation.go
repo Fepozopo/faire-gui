@@ -224,7 +224,7 @@ func (ui *DesktopUI) layoutConnectionPicker(gtx layout.Context) layout.Dimension
 		ui.selectedTab = connectionsTab
 		ui.invalidate()
 	}
-	return modalPanel(gtx, ui, "Switch connection", func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, "Switch connection", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(bodyText(ui.theme, "The active connection is used only for this app session.", mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
@@ -292,7 +292,7 @@ func (ui *DesktopUI) layoutStatesDialog(gtx layout.Context) layout.Dimensions {
 		ui.startOrdersLoad(ordersLoadLocalOnly)
 		ui.invalidate()
 	}
-	return modalPanel(gtx, ui, "Filter states", func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, "Filter states", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		children := []layout.FlexChild{
 			layout.Rigid(bodyText(ui.theme, "Choose one or more states. Faire receives the remaining known states as exclusions.", mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
@@ -338,13 +338,17 @@ func (ui *DesktopUI) layoutStatesDialog(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// modalPanel provides shared modal input isolation and a bounded white card.
-func modalPanel(gtx layout.Context, ui *DesktopUI, title string, content layout.Widget) layout.Dimensions {
+// standardModalWidth is the width cap for standard dialogs.
+const standardModalWidth unit.Dp = 540
+
+// modalPanel blocks underlying input and centers a card with the given title and content.
+// Gio constraints clamp maxWidth to the available window width; the returned dimensions cover the full scrim.
+func modalPanel(gtx layout.Context, ui *DesktopUI, title string, maxWidth unit.Dp, content layout.Widget) layout.Dimensions {
 	fullSize := ui.modalBlocker.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return fill(gtx, modalScrimColor)
 	})
 	layout.Stack{Alignment: layout.Center}.Layout(gtx, layout.Stacked(func(gtx layout.Context) layout.Dimensions {
-		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(unit.Dp(540)))
+		gtx.Constraints.Max.X = min(gtx.Constraints.Max.X, gtx.Dp(maxWidth))
 		gtx.Constraints.Min.X = 0
 		return roundedPanel(gtx, cardBackground, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(24), Right: unit.Dp(24), Bottom: unit.Dp(24), Left: unit.Dp(24)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
