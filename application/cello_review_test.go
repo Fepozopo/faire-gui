@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"gioui.org/layout"
@@ -18,20 +19,21 @@ import (
 	"github.com/Fepozopo/faire-gui/features/orders"
 )
 
-// TestCelloCSVExportReview exercises each CSV scope without catalog requests and checks that only confirmation writes CSV or Faire PDFs.
+// TestCelloCSVExportReview exercises each CSV scope without catalog requests and checks that confirmation
+// applies edits only to the CSV, while cancellation writes nothing.
 func TestCelloCSVExportReview(t *testing.T) {
 	for _, tc := range []struct {
-		name, brand, company    string
-		kind                    orderExportKind
-		review, cancel, pdf     bool
-		includeBox, noCello     bool
-		wantQuantity, wantPrice string
-		wantStatus              string
+		name, brand, company     string
+		kind                     orderExportKind
+		review, cancel, pdf, raw bool
+		includeBox, noCello      bool
+		wantQuantity, wantPrice  string
+		wantStatus               string
 	}{
-		{name: "cancel New", brand: "b_9yilp4yy", company: "MILK", kind: orderExportNew, review: true, cancel: true, pdf: true},
-		{name: "approve Backordered after entering quantity with PDF", brand: "b_9yilp4yy", company: "Open House", kind: orderExportBackordered, review: true, pdf: true, includeBox: true, wantQuantity: "5", wantPrice: "0.42"},
+		{name: "cancel New", brand: "b_9yilp4yy", company: "MILK", kind: orderExportNew, review: true, cancel: true, pdf: true, raw: true},
+		{name: "approve Backordered after entering quantity with PDF", brand: "b_9yilp4yy", company: "Open House", kind: orderExportBackordered, review: true, pdf: true, raw: true, includeBox: true, wantQuantity: "5", wantPrice: "0.42"},
 		{name: "approve Selected manual account without edits", brand: "b_9yilp4yy", company: "Kojak DBA Jenny K", kind: orderExportSelected, review: true, wantQuantity: "3", wantPrice: "0.29"},
-		{name: "approve Selected and remove existing line", brand: "b_9yilp4yy", company: "MILK", kind: orderExportSelected, review: true},
+		{name: "approve Selected and remove existing line", brand: "b_9yilp4yy", company: "MILK", kind: orderExportSelected, review: true, raw: true},
 		{name: "usual account with cello keeps the original line", brand: "b_9yilp4yy", company: "Banter Bookshop", kind: orderExportNew, review: true, wantQuantity: "3", wantPrice: "0.29", wantStatus: "CELLO on this order."},
 		{name: "usual account without cello keeps the order unchanged", brand: "b_9yilp4yy", company: "Pen Pals Stationery", kind: orderExportSelected, review: true, noCello: true, wantStatus: "No CELLO ordered. Consider checking with the customer."},
 		{name: "unmatched BSC bypasses review", brand: "b_9yilp4yy", company: "Floral Inspiratio", kind: orderExportNew, wantQuantity: "3", wantPrice: "0.29"},
@@ -106,7 +108,7 @@ func TestCelloCSVExportReview(t *testing.T) {
 			controller := ui.orders
 			controller.exportRequestID = 1
 			controller.view.exporting = true
-			controller.exportOrders(1, client, tc.kind, []faire.OrderID{"bo_review"}, orderExportOptions{IncludeHeader: true, IncludePackingSlips: tc.pdf})
+			controller.exportOrders(1, client, tc.kind, []faire.OrderID{"bo_review"}, orderExportOptions{IncludeHeader: true, IncludeRawJSON: tc.raw, IncludePackingSlips: tc.pdf})
 			controller.drainExportResults()
 			if tc.review {
 				dialog := controller.view.celloReview
@@ -155,11 +157,12 @@ func TestCelloCSVExportReview(t *testing.T) {
 				controller.drainExportResults()
 			}
 			view := &controller.view
-			if !view.csvExportCompletedOpen || view.celloReview != nil || view.csvExportCompletedFile == "" {
+			files := view.completedExport
+			if !view.csvExportCompletedOpen || view.celloReview != nil || files.csv == "" {
 				t.Fatalf("expected completed export, got %q", view.state.Status)
 			}
-			directory := filepath.Join(downloads, view.packingSlipExportFolder)
-			file, err := os.Open(filepath.Join(directory, view.csvExportCompletedFile))
+			directory := filepath.Join(downloads, files.folder)
+			file, err := os.Open(filepath.Join(directory, files.csv))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,10 +184,31 @@ func TestCelloCSVExportReview(t *testing.T) {
 			} else if len(rows) != 3 || !reflect.DeepEqual(rows[2][20:23], []string{"CELLO", tc.wantPrice, tc.wantQuantity}) {
 				t.Fatalf("want CELLO %s at %s per piece, got %v", tc.wantQuantity, tc.wantPrice, rows)
 			}
+			jsonPath := filepath.Join(directory, strings.TrimSuffix(files.csv, ".csv")+".json")
+			contents, err := os.ReadFile(jsonPath)
+			if tc.raw {
+				if err != nil {
+					t.Fatal(err)
+				}
+				var raw []json.RawMessage
+				if err := json.Unmarshal(contents, &raw); err != nil || len(raw) != 1 {
+					t.Fatalf("raw JSON = %s, err = %v; want one API response", contents, err)
+				}
+				var want any = order
+				if tc.kind != orderExportSelected {
+					want = map[string]any{"orders": []faire.Order{order, {State: faire.Ptr(faire.OrderStateDelivered), Address: order.Address}}}
+				}
+				expected, err := json.Marshal(want)
+				if err != nil || string(raw[0]) != string(expected) {
+					t.Fatalf("raw response = %s, want unedited response %s (err = %v)", raw[0], expected, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatalf("JSON sidecar should be absent when not requested: %v", err)
+			}
 			if tc.pdf {
 				saved, err := os.ReadFile(filepath.Join(directory, "REVIEW.pdf"))
-				if len(pdfRequests) != 1 || err != nil || !reflect.DeepEqual(saved, pdf) || !view.packingSlipExportCombined {
-					t.Fatalf("expected one unchanged Faire PDF plus the combined PDF: requests=%d, read=%v, combined=%t", len(pdfRequests), err, view.packingSlipExportCombined)
+				if len(pdfRequests) != 1 || err != nil || !reflect.DeepEqual(saved, pdf) || files.packingSlips == nil || !files.packingSlips.combined {
+					t.Fatalf("expected one unchanged Faire PDF plus the combined PDF: requests=%d, read=%v, summary=%+v", len(pdfRequests), err, files.packingSlips)
 				}
 			}
 		})

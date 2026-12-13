@@ -79,11 +79,7 @@ type ordersViewState struct {
 	statesDialogOpen               bool
 	csvExportBlockedOpen           bool
 	csvExportCompletedOpen         bool
-	csvExportCompletedFile         string
-	packingSlipExportFolder        string
-	packingSlipExportCount         int
-	packingSlipExportFailure       int
-	packingSlipExportCombined      bool
+	completedExport                orderExportFiles
 	packingSlipsOnly               bool
 	dataDialog                     ordersDataDialogState
 
@@ -131,6 +127,7 @@ type ordersViewState struct {
 	exportBackButton            widget.Clickable
 	confirmExportButton         widget.Clickable
 	includeCSVHeaderButton      widget.Clickable
+	includeRawJSONButton        widget.Clickable
 	includePackingSlipsButton   widget.Clickable
 	closeExportMenuButton       widget.Clickable
 	closeCSVExportBlocked       widget.Clickable

@@ -26,23 +26,32 @@ func (s *BrandsService) Profile(ctx context.Context) (*BrandProfile, error) {
 
 // OrdersService provides operations for listing and fulfilling Faire brand orders.
 type OrdersService struct {
-	client *Client
+	client  *Client
+	capture func([]byte)
 }
 
-// List retrieves one filtered, cursor-paginated page of orders.
+// WithRawResponses returns a copy of the service that passes each decoded List or Get response's
+// original JSON body to capture, synchronously. The callback may retain the bytes and must be safe
+// for concurrent use if the returned service is used concurrently.
+func (s OrdersService) WithRawResponses(capture func([]byte)) *OrdersService {
+	s.capture = capture
+	return &s
+}
+
+// List retrieves one filtered, cursor-paginated page of orders and delivers its raw body if capture is configured.
 func (s *OrdersService) List(ctx context.Context, options *OrderListOptions) (*OrderPage, error) {
 	query := orderListQuery(options)
 	var page OrderPage
-	if err := s.client.doJSON(ctx, http.MethodGet, "/orders", query, nil, &page); err != nil {
+	if err := s.client.doJSONCapturing(ctx, http.MethodGet, "/orders", query, nil, &page, s.capture); err != nil {
 		return nil, err
 	}
 	return &page, nil
 }
 
-// Get retrieves an order by its Faire ID.
+// Get retrieves an order by its Faire ID and delivers its raw body if capture is configured.
 func (s *OrdersService) Get(ctx context.Context, orderID OrderID) (*Order, error) {
 	var order Order
-	if err := s.client.doJSON(ctx, http.MethodGet, orderPath(orderID), nil, nil, &order); err != nil {
+	if err := s.client.doJSONCapturing(ctx, http.MethodGet, orderPath(orderID), nil, nil, &order, s.capture); err != nil {
 		return nil, err
 	}
 	return &order, nil

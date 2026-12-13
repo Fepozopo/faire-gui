@@ -110,6 +110,8 @@ On Windows, **Browse** opens the native Windows file picker directly; it does no
 
 CSV exports are written to the current user’s Downloads directory. You can export New orders, Backordered orders, or rows selected in the table. CSV headers are optional.
 
+**Include raw JSON** is off by default. When selected, the app saves a same-named `.json` file beside the CSV in a timestamped folder under the current user’s Downloads. The file is a JSON array of the original Faire order responses in request order: one entry per list page for New or Backordered exports, or one per order for selected exports. It includes fields not present in the CSV and may contain private customer and shipping details. It does not include CSV-only cello edits.
+
 Packing-slip PDFs are an optional, explicit export choice. You can request them while exporting a CSV or use **Print packing slips** for selected rows without creating a CSV:
 
 - An owner-only, timestamped Downloads folder is created for the requested artifacts.
@@ -124,7 +126,7 @@ For brand `b_9yilp4yy`, all three CSV scopes open **Review cello** when any expo
 
 The review uses the fetched orders only; it makes no product catalog requests. It shows a compact total of ordered units and line count, excluding existing `CELLO` lines, rather than listing individual products. Ordered units can include boxes and non-card products, so this is not a card count or a recommended cello quantity. Check the order, then enter the number of individual cards that need sleeves. Boxed products, including the cards inside them, do not get sleeves.
 
-Free accounts default to $0.00; paid accounts default to $0.25 on a new line or keep the existing per-piece price when usable. Manual review shows the account's special instructions. **Usually orders cello** is a reminder, not a requirement: it shows whether Faire included a `CELLO` line so you can follow up if needed. Manual and reminder accounts, and orders with multiple `CELLO` lines, are kept as received unless explicitly edited. Multiple lines can be edited or removed independently; the app does not combine them. Enter 0 to omit a line. Cancel writes neither a CSV nor packing slips.
+Free accounts default to $0.00; paid accounts default to $0.25 on a new line or keep the existing per-piece price when usable. Manual review shows the account's special instructions. **Usually orders cello** is a reminder, not a requirement: it shows whether Faire included a `CELLO` line so you can follow up if needed. Manual and reminder accounts, and orders with multiple `CELLO` lines, are kept as received unless explicitly edited. Multiple lines can be edited or removed independently; the app does not combine them. Enter 0 to omit a line. Cancel writes no export files.
 
 To test all four categories against open BSC orders, launch normally and select **Wilders** (required free), **Lori London** (required paid), **Warm Beach Farm Stand** (manual review), and **Banter Bookshop** (usually orders). After testing, remove the first three from the top of their respective lists in [cello_policies.json](features/orders/cello_policies.json) and rebuild. Banter Bookshop is a regular workbook entry and can stay.
 

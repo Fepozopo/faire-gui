@@ -163,7 +163,7 @@ func (ui *DesktopUI) ordersHeading() string {
 }
 
 // handleOrdersControls processes controls before rendering so visible rows update in the same frame.
-// Refresh validates the retained-history boundary and invokes the shared synchronization path; opening an export dialog omits the CSV header by default.
+// Refresh validates the retained-history boundary before synchronizing; opening an export dialog resets all export options to unchecked.
 func (ui *DesktopUI) handleOrdersControls(gtx layout.Context) {
 	if ui.orders.view.searchButton.Clicked(gtx) {
 		ui.loadOrderByDisplayID()
@@ -201,7 +201,7 @@ func (ui *DesktopUI) handleOrdersControls(gtx layout.Context) {
 		ui.invalidate()
 	}
 	if ui.orders.view.exportMenuButton.Clicked(gtx) {
-		ui.orders.view.exportDialog = orderExportDialogState{open: true, includeHeader: false}
+		ui.orders.view.exportDialog = orderExportDialogState{open: true}
 		ui.invalidate()
 	}
 }
@@ -509,7 +509,7 @@ func (ui *DesktopUI) selectedOrdersLabel() string {
 	return itoa(len(ui.orders.view.state.SelectedIDs)) + " selected"
 }
 
-// layoutOrderExportMenu presents export scope first, then per-export CSV and packing-slip choices in the same input-blocking modal.
+// layoutOrderExportMenu presents export scope first, then the CSV header, raw JSON, and packing-slip options in the same input-blocking modal.
 // gtx supplies the current frame, and the returned dimensions render the active dialog step while its choices remain UI-owned until export begins.
 func (ui *DesktopUI) layoutOrderExportMenu(gtx layout.Context) layout.Dimensions {
 	if ui.orders.view.closeExportMenuButton.Clicked(gtx) {
@@ -537,19 +537,21 @@ func (ui *DesktopUI) layoutOrderExportMenu(gtx layout.Context) layout.Dimensions
 		ui.orders.view.exportDialog.configuring = false
 		ui.invalidate()
 	}
+	dialog := &ui.orders.view.exportDialog
 	if ui.orders.view.includeCSVHeaderButton.Clicked(gtx) {
-		ui.orders.view.exportDialog.includeHeader = !ui.orders.view.exportDialog.includeHeader
+		dialog.options.IncludeHeader = !dialog.options.IncludeHeader
+		ui.invalidate()
+	}
+	if ui.orders.view.includeRawJSONButton.Clicked(gtx) {
+		dialog.options.IncludeRawJSON = !dialog.options.IncludeRawJSON
 		ui.invalidate()
 	}
 	if ui.orders.view.includePackingSlipsButton.Clicked(gtx) {
-		ui.orders.view.exportDialog.includePackingSlips = !ui.orders.view.exportDialog.includePackingSlips
+		dialog.options.IncludePackingSlips = !dialog.options.IncludePackingSlips
 		ui.invalidate()
 	}
 	if ui.orders.view.confirmExportButton.Clicked(gtx) {
-		ui.startOrderExport(ui.orders.view.exportDialog.kind, orderExportOptions{
-			IncludeHeader:       ui.orders.view.exportDialog.includeHeader,
-			IncludePackingSlips: ui.orders.view.exportDialog.includePackingSlips,
-		})
+		ui.startOrderExport(dialog.kind, dialog.options)
 		ui.invalidate()
 	}
 	return modalPanel(gtx, ui, "Configure export", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
@@ -557,11 +559,15 @@ func (ui *DesktopUI) layoutOrderExportMenu(gtx layout.Context) layout.Dimensions
 			layout.Rigid(bodyText(ui.theme, "Export "+orderExportKindLabel(ui.orders.view.exportDialog.kind)+".", mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutOrderExportOption(gtx, &ui.orders.view.includeCSVHeaderButton, ui.orders.view.exportDialog.includeHeader, "Include CSV header", "Adds the column names as the first CSV row.")
+				return ui.layoutOrderExportOption(gtx, &ui.orders.view.includeCSVHeaderButton, dialog.options.IncludeHeader, "Include CSV header", "Adds the column names as the first CSV row.")
 			}),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutOrderExportOption(gtx, &ui.orders.view.includePackingSlipsButton, ui.orders.view.exportDialog.includePackingSlips, "Download packing slips", "Saves one PDF per order and all-packing-slips.pdf alongside the CSV in a new Downloads folder. This may take longer.")
+				return ui.layoutOrderExportOption(gtx, &ui.orders.view.includeRawJSONButton, dialog.options.IncludeRawJSON, "Include raw JSON", "Saves the full Faire order responses, including private order details, in a separate file beside the CSV.")
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				return ui.layoutOrderExportOption(gtx, &ui.orders.view.includePackingSlipsButton, dialog.options.IncludePackingSlips, "Download packing slips", "Saves one PDF per order and all-packing-slips.pdf alongside the CSV in a new Downloads folder. This may take longer.")
 			}),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(18)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
@@ -649,7 +655,7 @@ func orderExportKindLabel(kind orderExportKind) string {
 // orderExportActionLabel returns the primary export button text for the currently selected optional packing slips.
 // It has no parameters and returns safe UI copy derived from the dialog's packing-slip choice.
 func (ui *DesktopUI) orderExportActionLabel() string {
-	if ui.orders.view.exportDialog.includePackingSlips {
+	if ui.orders.view.exportDialog.options.IncludePackingSlips {
 		return "Export CSV and packing slips"
 	}
 	return "Export CSV"
@@ -670,16 +676,12 @@ func (ui *DesktopUI) layoutCSVExportBlockedDialog(gtx layout.Context) layout.Dim
 	})
 }
 
-// layoutCSVExportCompletedDialog confirms CSV or packing-slip-only artifact locations after files are safely written.
+// layoutCSVExportCompletedDialog confirms artifact locations and any partial packing-slip failures after export.
 // gtx supplies the current frame, and the returned dimensions render the safe completion summary and close action.
 func (ui *DesktopUI) layoutCSVExportCompletedDialog(gtx layout.Context) layout.Dimensions {
 	if ui.orders.view.closeCSVExportCompleted.Clicked(gtx) {
 		ui.orders.view.csvExportCompletedOpen = false
-		ui.orders.view.csvExportCompletedFile = ""
-		ui.orders.view.packingSlipExportFolder = ""
-		ui.orders.view.packingSlipExportCount = 0
-		ui.orders.view.packingSlipExportFailure = 0
-		ui.orders.view.packingSlipExportCombined = false
+		ui.orders.view.completedExport = orderExportFiles{}
 		ui.orders.view.packingSlipsOnly = false
 		ui.invalidate()
 	}
@@ -689,35 +691,11 @@ func (ui *DesktopUI) layoutCSVExportCompletedDialog(gtx layout.Context) layout.D
 	}
 	return modalPanel(gtx, ui, title, standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(bodyText(ui.theme, ui.orderExportCompletionMessage(), mutedTextColor)),
+			layout.Rigid(bodyText(ui.theme, ui.orders.view.completedExport.completionMessage(), mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
 			layout.Rigid(primaryButton(ui.theme, &ui.orders.view.closeCSVExportCompleted, "Close")),
 		)
 	})
-}
-
-// orderExportCompletionMessage returns the dialog summary for a CSV, packing-slip-only, complete, or partial export.
-// It has no parameters and returns safe text derived only from already-saved artifact names and counts.
-func (ui *DesktopUI) orderExportCompletionMessage() string {
-	if ui.orders.view.packingSlipsOnly {
-		return packingSlipExportCompletionStatus(ui.orders.view.packingSlipExportFolder, packingSlipSummary{
-			downloaded: ui.orders.view.packingSlipExportCount,
-			failures:   ui.orders.view.packingSlipExportFailure,
-			combined:   ui.orders.view.packingSlipExportCombined,
-		})
-	}
-	message := "Saved in Downloads as " + ui.orders.view.csvExportCompletedFile + "."
-	if ui.orders.view.packingSlipExportFolder == "" {
-		return message
-	}
-	message += " Saved " + packingSlipCountLabel(ui.orders.view.packingSlipExportCount) + " in " + ui.orders.view.packingSlipExportFolder + "."
-	if ui.orders.view.packingSlipExportCombined {
-		message += " Also created " + combinedPackingSlipsFilename + "."
-	}
-	if ui.orders.view.packingSlipExportFailure > 0 {
-		message += " " + packingSlipCountLabel(ui.orders.view.packingSlipExportFailure) + " could not be downloaded."
-	}
-	return message
 }
 
 // layoutOrdersDataModal confirms a destructive local-only cache action before any private snapshots are deleted.

@@ -213,7 +213,13 @@ func (c *Client) newRequest(ctx context.Context, method, path string, query url.
 }
 
 // doJSON executes a JSON API request, decodes a successful response into destination, and reports close failures.
-func (c *Client) doJSON(ctx context.Context, method, path string, query url.Values, body, destination any) (err error) {
+func (c *Client) doJSON(ctx context.Context, method, path string, query url.Values, body, destination any) error {
+	return c.doJSONCapturing(ctx, method, path, query, body, destination, nil)
+}
+
+// doJSONCapturing decodes a successful JSON response into destination and, if capture is not nil,
+// passes it the original body bytes only after decoding succeeds. Request, decode, and close failures are returned.
+func (c *Client) doJSONCapturing(ctx context.Context, method, path string, query url.Values, body, destination any, capture func([]byte)) (err error) {
 	response, err := c.do(ctx, method, path, query, body)
 	if err != nil {
 		return err
@@ -228,8 +234,18 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 	if destination == nil || response.StatusCode == http.StatusNoContent {
 		return nil
 	}
-	if err := json.UnmarshalRead(response.Body, destination); err != nil {
+	var reader io.Reader = response.Body
+	var raw *bytes.Buffer
+	if capture != nil {
+		// Decode from the same request while preserving fields missing from the typed model.
+		raw = new(bytes.Buffer)
+		reader = io.TeeReader(reader, raw)
+	}
+	if err := json.UnmarshalRead(reader, destination); err != nil {
 		return fmt.Errorf("faire: decode response: %w", err)
+	}
+	if raw != nil {
+		capture(raw.Bytes())
 	}
 	return nil
 }

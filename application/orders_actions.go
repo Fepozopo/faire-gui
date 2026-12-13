@@ -1,11 +1,13 @@
 package application
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -116,21 +118,22 @@ type localCursorPayload struct {
 // orderExportKind identifies an order scope used by CSV exports and packing-slip artifact names.
 type orderExportKind string
 
-// orderExportOptions describes the per-export CSV and packing-slip choices selected in the dialog.
-// IncludeHeader controls the CSV header row, while IncludePackingSlips controls whether one PDF is requested per exported order.
+// orderExportOptions describes the artifacts selected for one order export.
+// IncludeHeader adds the CSV header row, IncludeRawJSON saves the unedited Faire order responses,
+// and IncludePackingSlips requests a PDF per order.
 type orderExportOptions struct {
 	IncludeHeader       bool
+	IncludeRawJSON      bool
 	IncludePackingSlips bool
 }
 
-// orderExportDialogState preserves the two-step scope and configuration choices while the export modal is open.
-// kind is populated only after the user chooses a scope; includeHeader and includePackingSlips reset to their defaults for each newly opened dialog.
+// orderExportDialogState preserves the selected scope and options while the two-step export modal is open.
+// A newly opened dialog starts with no scope and all options unchecked.
 type orderExportDialogState struct {
-	open                bool
-	configuring         bool
-	kind                orderExportKind
-	includeHeader       bool
-	includePackingSlips bool
+	open        bool
+	configuring bool
+	kind        orderExportKind
+	options     orderExportOptions
 }
 
 const (
@@ -142,19 +145,25 @@ const (
 	orderExportSelected orderExportKind = "selected"
 )
 
-// orderExportResult carries pre-write review or the export outcome to the frame loop.
-// Filename is set for completed CSV exports, while packing-slip fields describe the PDF folder, partial-completion counts, and combined-document outcome.
+// orderExportResult carries a pre-write review or a safe export outcome to the frame loop.
+// Files describes the saved artifacts only when Completed is true.
 type orderExportResult struct {
-	RequestID           uint64
-	Status              string
-	Filename            string
-	PackingSlipFolder   string
-	PackingSlipCount    int
-	PackingSlipFailures int
-	PackingSlipCombined bool
-	Blocked             bool
-	Completed           bool
-	CelloReview         *orderCelloReviewRequest
+	RequestID   uint64
+	Status      string
+	Files       orderExportFiles
+	Blocked     bool
+	Completed   bool
+	CelloReview *orderCelloReviewRequest
+}
+
+// orderExportFiles describes a completed export without retaining order data.
+// folder is relative to Downloads and empty for a standalone CSV. rawJSON indicates a same-name JSON sidecar,
+// and packingSlips is set when PDFs were requested, even if no PDFs were downloaded.
+type orderExportFiles struct {
+	folder       string
+	csv          string
+	rawJSON      bool
+	packingSlips *packingSlipSummary
 }
 
 // ordersLoadErrorMessage converts an Orders request failure to a user-safe status.
@@ -1104,7 +1113,7 @@ func (ui *DesktopUI) invalidate() {
 }
 
 // startOrderExport validates one configured export and starts the required API work without blocking Gio's frame loop.
-// kind identifies the order scope, options carry the per-export CSV and packing-slip choices, and it has no return value because completion is published to the frame loop.
+// kind identifies the order scope; options select the CSV header and optional files. Completion is published to the frame loop.
 func (ui *DesktopUI) startOrderExport(kind orderExportKind, options orderExportOptions) {
 	// Close before validation so any actionable failure is visible on the Orders page.
 	ui.orders.view.exportDialog = orderExportDialogState{}
@@ -1166,7 +1175,7 @@ func (ui *DesktopUI) startSelectedPackingSlipExport() {
 }
 
 // exportOrders uses the authenticated client to retrieve the export scope and either requests a cello review or writes the artifacts directly.
-// requestID scopes the result; kind and selectedIDs select the orders, and options specify the CSV header and optional packing slips.
+// requestID scopes the result; kind and selectedIDs select the orders, and options specify the CSV header and optional files.
 func (controller *ordersController) exportOrders(requestID uint64, client *faire.Client, kind orderExportKind, selectedIDs []faire.OrderID, options orderExportOptions) {
 	profile, err := client.Brands.Profile(controller.ctx)
 	if err != nil {
@@ -1178,14 +1187,19 @@ func (controller *ordersController) exportOrders(requestID uint64, client *faire
 		controller.publishOrderExportResult(orderExportResult{RequestID: requestID, Status: "CSV export is not configured for this connection's Faire brand.", Blocked: true})
 		return
 	}
+	service := client.Orders
+	var rawResponses [][]byte
+	if options.IncludeRawJSON {
+		service = service.WithRawResponses(func(body []byte) { rawResponses = append(rawResponses, body) })
+	}
 	var source []faire.Order
 	switch kind {
 	case orderExportNew:
-		source, err = exportOrdersForState(controller.ctx, client.Orders, faire.OrderStateNew)
+		source, err = exportOrdersForState(controller.ctx, service, faire.OrderStateNew)
 	case orderExportBackordered:
-		source, err = exportOrdersForState(controller.ctx, client.Orders, faire.OrderStateBackordered)
+		source, err = exportOrdersForState(controller.ctx, service, faire.OrderStateBackordered)
 	case orderExportSelected:
-		source, err = exportSelectedOrders(controller.ctx, client.Orders, selectedIDs)
+		source, err = exportSelectedOrders(controller.ctx, service, selectedIDs)
 	default:
 		err = fmt.Errorf("unknown order export kind")
 	}
@@ -1201,21 +1215,22 @@ func (controller *ordersController) exportOrders(requestID uint64, client *faire
 			RequestID: requestID,
 			Status:    "Review cello before exporting orders.",
 			CelloReview: &orderCelloReviewRequest{
-				entries:             entries,
-				includePackingSlips: options.IncludePackingSlips,
+				entries: entries,
+				options: options,
 				write: func(edits []orders.CelloEdit) {
-					controller.finishOrderCSVExport(requestID, client.Orders, kind, saleSource, source, options, edits)
+					controller.finishOrderCSVExport(requestID, client.Orders, kind, saleSource, source, rawResponses, options, edits)
 				},
 			},
 		})
 		return
 	}
-	controller.finishOrderCSVExport(requestID, client.Orders, kind, saleSource, source, options, nil)
+	controller.finishOrderCSVExport(requestID, client.Orders, kind, saleSource, source, rawResponses, options, nil)
 }
 
-// finishOrderCSVExport writes the order snapshot with approved CSV-only edits and publishes the CSV and optional PDF outcome outside Gio's frame loop.
-func (controller *ordersController) finishOrderCSVExport(requestID uint64, service *faire.OrdersService, kind orderExportKind, saleSource orders.SalesSource, source []faire.Order, options orderExportOptions, edits []orders.CelloEdit) {
-	filename, packingSlipFolder, packingSlipSummary, err := writeOrderExport(controller.ctx, service, kind, saleSource, source, options, edits)
+// finishOrderCSVExport saves the fetched orders and optional artifacts with approved edits applied only to the CSV.
+// It runs outside Gio's frame loop and publishes a safe result for requestID.
+func (controller *ordersController) finishOrderCSVExport(requestID uint64, service *faire.OrdersService, kind orderExportKind, saleSource orders.SalesSource, source []faire.Order, rawResponses [][]byte, options orderExportOptions, edits []orders.CelloEdit) {
+	files, err := writeOrderExport(controller.ctx, service, kind, saleSource, source, rawResponses, options, edits)
 	if err != nil {
 		status := "Could not save the order export to Downloads. Check folder permissions and try again."
 		if errors.Is(err, context.Canceled) {
@@ -1225,14 +1240,10 @@ func (controller *ordersController) finishOrderCSVExport(requestID uint64, servi
 		return
 	}
 	controller.publishOrderExportResult(orderExportResult{
-		RequestID:           requestID,
-		Status:              orderExportCompletionStatus(len(source), filename, packingSlipFolder, packingSlipSummary),
-		Filename:            filename,
-		PackingSlipFolder:   packingSlipFolder,
-		PackingSlipCount:    packingSlipSummary.downloaded,
-		PackingSlipFailures: packingSlipSummary.failures,
-		PackingSlipCombined: packingSlipSummary.combined,
-		Completed:           true,
+		RequestID: requestID,
+		Status:    "Exported " + itoa(len(source)) + " orders. " + files.completionMessage(),
+		Files:     files,
+		Completed: true,
 	})
 }
 
@@ -1253,14 +1264,12 @@ func (controller *ordersController) exportSelectedPackingSlips(requestID uint64,
 		controller.publishOrderExportResult(orderExportResult{RequestID: requestID, Status: status})
 		return
 	}
+	files := orderExportFiles{folder: folder, packingSlips: &summary}
 	controller.publishOrderExportResult(orderExportResult{
-		RequestID:           requestID,
-		Status:              packingSlipExportCompletionStatus(folder, summary),
-		PackingSlipFolder:   folder,
-		PackingSlipCount:    summary.downloaded,
-		PackingSlipFailures: summary.failures,
-		PackingSlipCombined: summary.combined,
-		Completed:           true,
+		RequestID: requestID,
+		Status:    files.completionMessage(),
+		Files:     files,
+		Completed: true,
 	})
 }
 
@@ -1274,36 +1283,47 @@ type packingSlipSummary struct {
 
 const combinedPackingSlipsFilename = "all-packing-slips.pdf"
 
-// writeOrderExport writes a CSV directly to Downloads or, when requested, writes the CSV and packing slips into one unique folder.
-// ctx cancels before writing and during PDF work; service retrieves PDFs by original order ID, so these PDFs never include CSV-only edits.
-// kind and saleSource name and format the CSV, source holds exported orders, options select the artifacts, and edits affect only approved CSV rows. The result describes the saved artifacts and any error.
-func writeOrderExport(ctx context.Context, service *faire.OrdersService, kind orderExportKind, saleSource orders.SalesSource, source []faire.Order, options orderExportOptions, edits []orders.CelloEdit) (filename, packingSlipFolder string, summary packingSlipSummary, err error) {
+// writeOrderExport saves a CSV to Downloads, using a private subfolder if options request additional files.
+// kind and saleSource name and format the CSV from source and edits. rawResponses holds the original order API
+// response bodies, and service downloads unedited packing slips when requested. It returns artifact names or an error.
+func writeOrderExport(ctx context.Context, service *faire.OrdersService, kind orderExportKind, saleSource orders.SalesSource, source []faire.Order, rawResponses [][]byte, options orderExportOptions, edits []orders.CelloEdit) (orderExportFiles, error) {
 	if err := ctx.Err(); err != nil {
-		return "", "", packingSlipSummary{}, err
+		return orderExportFiles{}, err
 	}
-	var directory, folder string
-	if options.IncludePackingSlips {
-		directory, folder, err = createPackingSlipExportDirectory(kind)
+	var files orderExportFiles
+	var directory string
+	var err error
+	if options.IncludePackingSlips || options.IncludeRawJSON {
+		directory, files.folder, err = createOrderExportDirectory(kind)
 	} else {
 		directory, err = downloadsDirectory()
 	}
 	if err != nil {
-		return "", "", packingSlipSummary{}, err
+		return orderExportFiles{}, err
 	}
-	filename, err = writeOrdersCSV(directory, kind, saleSource, source, options.IncludeHeader, edits)
-	if !options.IncludePackingSlips {
-		return filename, "", packingSlipSummary{}, err
+	files.csv, err = writeOrdersCSV(directory, kind, saleSource, source, options.IncludeHeader, edits)
+	if err == nil && options.IncludeRawJSON {
+		err = writeRawOrderResponses(filepath.Join(directory, rawOrderResponseFilename(files.csv)), rawResponses)
+		files.rawJSON = err == nil
 	}
 	if err != nil {
-		// The folder contains no user-visible artifact yet, so remove it rather than leaving an empty failed export behind.
-		_ = os.Remove(directory)
-		return "", "", packingSlipSummary{}, err
+		if files.folder != "" {
+			// A new export folder belongs to this attempt; don't leave a mismatched CSV and JSON pair on failure.
+			if files.csv != "" {
+				_ = os.Remove(filepath.Join(directory, files.csv))
+			}
+			_ = os.Remove(directory)
+		}
+		return orderExportFiles{}, err
 	}
-	summary, err = downloadPackingSlips(ctx, service, source, directory)
-	if err != nil {
-		return "", "", packingSlipSummary{}, err
+	if options.IncludePackingSlips {
+		summary, err := downloadPackingSlips(ctx, service, source, directory)
+		if err != nil {
+			return orderExportFiles{}, err
+		}
+		files.packingSlips = &summary
 	}
-	return filename, folder, summary, nil
+	return files, nil
 }
 
 // packingSlipRequest identifies one direct Faire packing-slip request and its collision-safe private filename.
@@ -1396,7 +1416,7 @@ func downloadPackingSlipRequests(ctx context.Context, service *faire.OrdersServi
 // writePackingSlipExport creates a selected-order Downloads folder and saves one PDF per selected ID plus the combined PDF without creating a CSV.
 // ctx cancels PDF work, service retrieves the PDFs, selectedIDs are sent directly to Faire's packing-slip endpoint, and it returns the user-facing folder name with a safe summary or an error.
 func writePackingSlipExport(ctx context.Context, service *faire.OrdersService, selectedIDs []faire.OrderID) (folder string, summary packingSlipSummary, err error) {
-	directory, folder, err := createPackingSlipExportDirectory(orderExportSelected)
+	directory, folder, err := createOrderExportDirectory(orderExportSelected)
 	if err != nil {
 		return "", packingSlipSummary{}, err
 	}
@@ -1407,9 +1427,9 @@ func writePackingSlipExport(ctx context.Context, service *faire.OrdersService, s
 	return folder, summary, nil
 }
 
-// createPackingSlipExportDirectory creates one owner-only timestamped folder under Downloads for packing-slip export artifacts.
+// createOrderExportDirectory creates one owner-only timestamped folder under Downloads for a multi-file export.
 // kind identifies the exported scope, and it returns the absolute directory and its user-facing folder name or a filesystem error.
-func createPackingSlipExportDirectory(kind orderExportKind) (directory, folder string, err error) {
+func createOrderExportDirectory(kind orderExportKind) (directory, folder string, err error) {
 	downloadsDirectory, err := downloadsDirectory()
 	if err != nil {
 		return "", "", err
@@ -1503,23 +1523,27 @@ func packingSlipExportCompletionStatus(folder string, summary packingSlipSummary
 	return status
 }
 
-// orderExportCompletionStatus returns a safe completion message for CSV-only, complete packing-slip, and partial packing-slip exports.
-// orderCount identifies exported orders, filename and packingSlipFolder identify user-visible artifacts, summary contains only counts and combined-file status, and the returned message excludes private order details.
-func orderExportCompletionStatus(orderCount int, filename, packingSlipFolder string, summary packingSlipSummary) string {
-	status := "Exported " + itoa(orderCount) + " orders to Downloads as " + filename + "."
-	if packingSlipFolder == "" {
-		return status
+// completionMessage reports the files and any PDF failures without exposing order details.
+func (files orderExportFiles) completionMessage() string {
+	var message string
+	if files.csv != "" {
+		message = "Saved " + files.csv
+		if files.rawJSON {
+			message += " and " + rawOrderResponseFilename(files.csv)
+		}
+		message += " in Downloads"
+		if files.folder != "" {
+			message += "/" + files.folder
+		}
+		message += "."
 	}
-	status += " Saved " + packingSlipCountLabel(summary.downloaded) + " in " + packingSlipFolder + "."
-	if summary.combined {
-		status += " Also created " + combinedPackingSlipsFilename + "."
-	} else if summary.downloaded > 0 {
-		status += " The combined packing-slip PDF could not be created."
+	if files.packingSlips != nil {
+		if message != "" {
+			message += " "
+		}
+		message += packingSlipExportCompletionStatus(files.folder, *files.packingSlips)
 	}
-	if summary.failures > 0 {
-		status += " " + packingSlipCountLabel(summary.failures) + " could not be downloaded."
-	}
-	return status
+	return message
 }
 
 // packingSlipCountLabel formats a count with the correct packing-slip singular or plural noun.
@@ -1615,27 +1639,56 @@ func writeOrdersCSV(directory string, kind orderExportKind, saleSource orders.Sa
 		return "", err
 	}
 	filename := "faire-" + string(kind) + "-orders-" + time.Now().Local().Format("20060102150405") + ".csv"
-	finalPath := filepath.Join(directory, filename)
-	temporaryFile, err := os.CreateTemp(directory, ".faire-orders-*.csv")
+	err := writeOrderExportFile(filepath.Join(directory, filename), func(w io.Writer) error {
+		return orders.WriteCSV(w, saleSource, source, includeHeader, edits)
+	})
 	if err != nil {
 		return "", err
 	}
-	temporaryPath := temporaryFile.Name()
-	defer func() {
-		// Removing the temporary file is harmless after a successful rename and prevents partial PII exports on failures.
-		_ = os.Remove(temporaryPath)
-	}()
-	if err := orders.WriteCSV(temporaryFile, saleSource, source, includeHeader, edits); err != nil {
-		_ = temporaryFile.Close()
-		return "", err
-	}
-	if err := temporaryFile.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(temporaryPath, finalPath); err != nil {
-		return "", err
-	}
 	return filename, nil
+}
+
+// rawOrderResponseFilename returns the JSON sidecar name for the generated CSV filename.
+func rawOrderResponseFilename(csvFilename string) string {
+	return strings.TrimSuffix(csvFilename, ".csv") + ".json"
+}
+
+// writeRawOrderResponses atomically writes the original HTTP response bodies to path as an array in request order.
+// The bodies have already been validated by the Faire client; only the surrounding array and separators are added.
+func writeRawOrderResponses(path string, responses [][]byte) error {
+	return writeOrderExportFile(path, func(w io.Writer) error {
+		buffer := bufio.NewWriter(w)
+		_, _ = buffer.WriteString("[\n")
+		for i, response := range responses {
+			if i > 0 {
+				_, _ = buffer.WriteString(",\n")
+			}
+			_, _ = buffer.Write(response)
+		}
+		_, _ = buffer.WriteString("\n]\n")
+		// The buffered writer retains the first write error and returns it from Flush.
+		return buffer.Flush()
+	})
+}
+
+// writeOrderExportFile uses write to populate a private temporary file beside path and renames it on success.
+// It returns the first write, close, or rename error without publishing a partial file.
+func writeOrderExportFile(path string, write func(io.Writer) error) error {
+	temporaryFile, err := os.CreateTemp(filepath.Dir(path), ".faire-orders-*")
+	if err != nil {
+		return err
+	}
+	temporaryPath := temporaryFile.Name()
+	defer os.Remove(temporaryPath)
+	writeErr := write(temporaryFile)
+	closeErr := temporaryFile.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(temporaryPath, path)
 }
 
 // ordersExportErrorMessage converts an export API failure to credential-safe user feedback.

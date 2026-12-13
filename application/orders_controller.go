@@ -352,11 +352,7 @@ func (controller *ordersController) drainExportResults() {
 				controller.view.csvExportBlockedOpen = true
 			}
 			if result.Completed {
-				controller.view.csvExportCompletedFile = result.Filename
-				controller.view.packingSlipExportFolder = result.PackingSlipFolder
-				controller.view.packingSlipExportCount = result.PackingSlipCount
-				controller.view.packingSlipExportFailure = result.PackingSlipFailures
-				controller.view.packingSlipExportCombined = result.PackingSlipCombined
+				controller.view.completedExport = result.Files
 				controller.view.csvExportCompletedOpen = true
 			}
 		default:

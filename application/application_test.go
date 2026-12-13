@@ -315,14 +315,15 @@ func TestCompletedOrderExportOpensDialog(t *testing.T) {
 	ui.orders.exportResults <- orderExportResult{
 		RequestID: 1,
 		Status:    "Exported 1 orders to Downloads as faire-new-orders-20260321142530.csv.",
-		Filename:  "faire-new-orders-20260321142530.csv",
+		Files:     orderExportFiles{csv: "faire-new-orders-20260321142530.csv"},
 		Completed: true,
 	}
 
 	ui.drainOrderExportResults()
 
-	if !ui.orders.view.csvExportCompletedOpen || ui.orders.view.csvExportCompletedFile != "faire-new-orders-20260321142530.csv" {
-		t.Fatalf("completed dialog = {open:%t filename:%q}, want saved export filename", ui.orders.view.csvExportCompletedOpen, ui.orders.view.csvExportCompletedFile)
+	message := ui.orders.view.completedExport.completionMessage()
+	if !ui.orders.view.csvExportCompletedOpen || !strings.Contains(message, "faire-new-orders-20260321142530.csv") {
+		t.Fatalf("completed dialog = {open:%t message:%q}, want saved export filename", ui.orders.view.csvExportCompletedOpen, message)
 	}
 }
 
@@ -332,7 +333,7 @@ func TestDrainOrderExportResultsRejectsStaleRequest(t *testing.T) {
 	ui.orders.exportRequestID = 2
 	ui.orders.view.exporting = true
 	ui.orders.view.state.Status = "Exporting orders…"
-	ui.orders.exportResults <- orderExportResult{RequestID: 1, Status: "Exported stale orders.", Filename: "stale.csv", Completed: true}
+	ui.orders.exportResults <- orderExportResult{RequestID: 1, Status: "Exported stale orders.", Files: orderExportFiles{csv: "stale.csv"}, Completed: true}
 
 	ui.drainOrderExportResults()
 
@@ -630,7 +631,12 @@ func TestPackingSlipFilenamePrefersDisplayIDsAndAvoidsCollisions(t *testing.T) {
 func TestOrderExportCompletionStatusReportsPartialPackingSlipFailures(t *testing.T) {
 	t.Parallel()
 
-	message := orderExportCompletionStatus(3, "faire-new-orders-20260321142530.csv", "faire-new-orders-20260321142530", packingSlipSummary{downloaded: 2, failures: 1})
+	files := orderExportFiles{
+		folder:       "faire-new-orders-20260321142530",
+		csv:          "faire-new-orders-20260321142530.csv",
+		packingSlips: &packingSlipSummary{downloaded: 2, failures: 1},
+	}
+	message := files.completionMessage()
 	if !strings.Contains(message, "Saved 2 packing slips in faire-new-orders-20260321142530.") || !strings.Contains(message, "1 packing slip could not be downloaded.") {
 		t.Fatalf("completion message = %q, want saved and failed packing-slip counts", message)
 	}
@@ -653,12 +659,13 @@ func TestPackingSlipOnlyCompletionMessageUsesPDFSummary(t *testing.T) {
 
 	ui := newDesktopUI(context.Background(), func() {}, nil, nil, nil, "")
 	ui.orders.view.packingSlipsOnly = true
-	ui.orders.view.packingSlipExportFolder = "faire-selected-orders-20260321142530"
-	ui.orders.view.packingSlipExportCount = 1
-	ui.orders.view.packingSlipExportCombined = true
+	ui.orders.view.completedExport = orderExportFiles{
+		folder:       "faire-selected-orders-20260321142530",
+		packingSlips: &packingSlipSummary{downloaded: 1, combined: true},
+	}
 
 	want := "Saved 1 packing slip in faire-selected-orders-20260321142530. Also created all-packing-slips.pdf."
-	if message := ui.orderExportCompletionMessage(); message != want {
+	if message := ui.orders.view.completedExport.completionMessage(); message != want {
 		t.Fatalf("orderExportCompletionMessage() = %q, want %q", message, want)
 	}
 }

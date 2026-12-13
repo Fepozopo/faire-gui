@@ -13,11 +13,11 @@ import (
 )
 
 // orderCelloReviewRequest carries worker-prepared entries and a write continuation scoped to the exact reviewed export snapshot.
-// Discarding it cancels the export without starting a writer or a packing-slip download.
+// options describes the requested files for the review copy. Discarding the request cancels the export before writing any files.
 type orderCelloReviewRequest struct {
-	entries             []orders.CelloReviewEntry
-	includePackingSlips bool
-	write               func([]orders.CelloEdit)
+	entries []orders.CelloReviewEntry
+	options orderExportOptions
+	write   func([]orders.CelloEdit)
 }
 
 // celloReviewDialog retains the scroll state, and the quantity and price controls for each reviewed line, on Gio's frame goroutine.
@@ -105,7 +105,12 @@ func (ui *DesktopUI) layoutCelloReview(gtx layout.Context) layout.Dimensions {
 	// Gio's button layout drains click events. Capture them now, then render to process pending editor input before confirming.
 	cancel, confirm := dialog.cancel.Clicked(gtx), dialog.confirm.Clicked(gtx)
 	description := "Ordered units aren’t a card count. Enter how many need cello (0 leaves no line). Changes apply only to the CSV."
-	if dialog.request.includePackingSlips {
+	switch options := dialog.request.options; {
+	case options.IncludeRawJSON && options.IncludePackingSlips:
+		description += " Raw JSON and packing slips stay as received from Faire."
+	case options.IncludeRawJSON:
+		description += " Raw JSON stays as received from Faire."
+	case options.IncludePackingSlips:
 		description += " Packing slips come from Faire and will not show these changes."
 	}
 	dimensions := modalPanel(gtx, ui, "Review cello", celloReviewWidth, func(gtx layout.Context) layout.Dimensions {
