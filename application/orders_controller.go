@@ -333,8 +333,8 @@ func (controller *ordersController) drainProcessingResults(activeConnectionID st
 	}
 }
 
-// drainExportResults accepts only results for the current export request and updates export presentation state.
-// It runs on the frame goroutine and retains only intentional artifact names, combined-PDF state, and safe partial-failure counts.
+// drainExportResults accepts only results for the current export request and presents a pending review or the final artifact outcome.
+// It runs on the frame goroutine; a pending review keeps the export active until confirmation or cancellation.
 func (controller *ordersController) drainExportResults() {
 	for {
 		select {
@@ -342,8 +342,12 @@ func (controller *ordersController) drainExportResults() {
 			if result.RequestID != controller.exportRequestID {
 				continue
 			}
-			controller.view.exporting = false
 			controller.view.state.Status = result.Status
+			if result.CelloReview != nil {
+				controller.view.celloReview = newCelloReviewDialog(result.CelloReview)
+				continue
+			}
+			controller.view.exporting = false
 			if result.Blocked {
 				controller.view.csvExportBlockedOpen = true
 			}

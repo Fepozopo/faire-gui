@@ -289,6 +289,8 @@ func (ui *DesktopUI) Layout(gtx layout.Context) layout.Dimensions {
 				return ui.layoutShipDateModal(gtx)
 			case ui.orders.view.exportDialog.open:
 				return ui.layoutOrderExportMenu(gtx)
+			case ui.orders.view.celloReview != nil:
+				return ui.layoutCelloReview(gtx)
 			case ui.orders.view.exporting:
 				return ui.layoutOrderExportProgressDialog(gtx)
 			case ui.orders.view.csvExportBlockedOpen:

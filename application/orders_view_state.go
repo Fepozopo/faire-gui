@@ -72,6 +72,7 @@ type ordersViewState struct {
 	availabilityConfirmOpen        bool
 	availabilityDiscardRefreshOpen bool
 	exportDialog                   orderExportDialogState
+	celloReview                    *celloReviewDialog
 	shipDateDialog                 shipDateDialogState
 	processingOrders               bool
 	pendingStates                  map[faire.OrderState]struct{}

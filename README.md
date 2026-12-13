@@ -118,6 +118,16 @@ Packing-slip PDFs are an optional, explicit export choice. You can request them 
 - If one PDF fails, the CSV (when requested) and any successfully downloaded PDFs are retained.
 - The app reports only safe success/failure counts rather than private order or API details.
 
+#### BSC cello review
+
+For brand `b_9yilp4yy`, all three CSV scopes open **Review cello** when any exported order matches the bundled [account policies](features/orders/cello_policies.json). Matching uses only the shipping company name, ignoring case and repeated or surrounding whitespace. Different names, spelling, or punctuation do not match; there is no retailer-ID lookup or fuzzy matching. Each matched order is reviewed independently, even if its values already look correct.
+
+The review uses the fetched orders only; it makes no product catalog requests. It shows a compact total of ordered units and line count, excluding existing `CELLO` lines, rather than listing individual products. Ordered units can include boxes and non-card products, so this is not a card count or a recommended cello quantity. Check the order, then enter the number of individual cards that need sleeves. Boxed products, including the cards inside them, do not get sleeves.
+
+Free accounts default to $0.00; paid accounts default to $0.25 on a new line or keep the existing per-piece price when usable. Notes-only accounts and orders with multiple `CELLO` lines have no automatic changes. Multiple lines can be edited or removed independently; the app does not combine them. Enter 0 to omit a line, or choose **Keep** to leave it as received. Cancel writes neither a CSV nor packing slips.
+
+Approved changes affect only CSV item fields, not Faire, the local cache, reported payout/subtotal, or customer billing. Packing-slip PDFs come from Faire and do not reflect approved changes. `item_price` is the decimal price per piece, not quantity × price. Before rollout, verify the deployed Sage 100 import maps `CELLO` in units of one piece and retains the supplied unit price, including explicit zero. The repository does not contain the deployed import job.
+
 ## Architecture
 
 The project separates desktop UI concerns from Faire API access, credential management, local storage, and synchronization.
