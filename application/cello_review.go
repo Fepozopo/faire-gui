@@ -30,14 +30,14 @@ type celloReviewDialog struct {
 	problem string
 }
 
-// celloLineInput retains one line's editors and its explicit choice to keep the received values.
+// celloLineInput retains one line's editors and its explicit choice to keep the ordered values.
 type celloLineInput struct {
 	keep     widget.Bool
 	quantity widget.Editor
 	price    widget.Editor
 }
 
-// newCelloReviewDialog initializes price defaults with a blank quantity and leaves notes-only and multi-line orders unchanged by default.
+// newCelloReviewDialog initializes price defaults for required orders; optional, notes-only, and multi-line orders are unchanged by default.
 func newCelloReviewDialog(request *orderCelloReviewRequest) *celloReviewDialog {
 	dialog := &celloReviewDialog{request: request, inputs: make([][]celloLineInput, len(request.entries))}
 	dialog.list.Axis = layout.Vertical
@@ -46,7 +46,7 @@ func newCelloReviewDialog(request *orderCelloReviewRequest) *celloReviewDialog {
 		for j, line := range entry.Lines {
 			input := &dialog.inputs[i][j]
 			input.quantity.SingleLine, input.price.SingleLine = true, true
-			input.keep.Value = entry.Policy == orders.CelloManual || len(entry.Lines) > 1
+			input.keep.Value = !entry.Policy.RequiresCello() || len(entry.Lines) > 1
 			price := line.ProposedPrice
 			if input.keep.Value {
 				// Show existing values when the operator opts to edit, without treating them as approved edits.
@@ -145,7 +145,7 @@ func (ui *DesktopUI) layoutCelloReview(gtx layout.Context) layout.Dimensions {
 	return dimensions
 }
 
-// layoutCelloEntry renders one order's policy, compact order quantity summary, and CELLO controls.
+// layoutCelloEntry renders the account policy, order summary, optional cello reminder, and line controls.
 func (ui *DesktopUI) layoutCelloEntry(gtx layout.Context, entry orders.CelloReviewEntry, inputs []celloLineInput) layout.Dimensions {
 	return layout.Inset{Right: unit.Dp(8), Bottom: unit.Dp(10)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return outlinedPanel(gtx, cardBackground, panelBorderColor, func(gtx layout.Context) layout.Dimensions {
@@ -153,6 +153,9 @@ func (ui *DesktopUI) layoutCelloEntry(gtx layout.Context, entry orders.CelloRevi
 				children := []layout.FlexChild{
 					layout.Rigid(material.H6(ui.theme, strings.TrimSpace(entry.Company)+" · "+entry.OrderLabel).Layout),
 					layout.Rigid(bodyText(ui.theme, string(entry.Policy)+" · "+celloOrderQuantityLabel(entry), mutedTextColor)),
+				}
+				if entry.Policy == orders.CelloUsuallyOrders {
+					children = append(children, layout.Rigid(bodyText(ui.theme, celloOrderStatus(entry), primaryButtonColor)))
 				}
 				if entry.Note != "" {
 					children = append(children, layout.Rigid(bodyText(ui.theme, "Note: "+entry.Note, mutedTextColor)))
@@ -171,6 +174,17 @@ func (ui *DesktopUI) layoutCelloEntry(gtx layout.Context, entry orders.CelloRevi
 	})
 }
 
+// celloOrderStatus reports whether a reviewed order included a CELLO line; an empty item payload is inconclusive.
+func celloOrderStatus(entry orders.CelloReviewEntry) string {
+	if entry.Lines[0].Number > 0 {
+		return "CELLO on this order."
+	}
+	if entry.NonCelloLines == 0 {
+		return "Cannot check for CELLO: no order items returned."
+	}
+	return "No CELLO ordered. Consider checking with the customer."
+}
+
 // celloOrderQuantityLabel summarizes the non-CELLO order lines without implying that their units are cards.
 func celloOrderQuantityLabel(entry orders.CelloReviewEntry) string {
 	if entry.OrderedUnits == nil && entry.NonCelloLines == 0 {
@@ -180,14 +194,14 @@ func celloOrderQuantityLabel(entry orders.CelloReviewEntry) string {
 	if entry.OrderedUnits != nil {
 		units = strconv.FormatInt(*entry.OrderedUnits, 10)
 	}
-	return fmt.Sprintf("Non-CELLO units: %s · Lines: %d", units, entry.NonCelloLines)
+	return fmt.Sprintf("Units: %s · Lines: %d", units, entry.NonCelloLines)
 }
 
 // layoutCelloLine displays source values and a suggested price and allows the operator to keep or edit the exact line.
 func (ui *DesktopUI) layoutCelloLine(gtx layout.Context, line orders.CelloLine, input *celloLineInput) layout.Dimensions {
 	existing := "No existing CELLO line"
 	if line.Number > 0 {
-		existing = fmt.Sprintf("%s received: %s", celloLineLabel(line), celloLineValues(line.ExistingQuantity, line.ExistingPrice))
+		existing = fmt.Sprintf("%s ordered: %s", celloLineLabel(line), celloLineValues(line.ExistingQuantity, line.ExistingPrice))
 	}
 	children := []layout.FlexChild{
 		layout.Rigid(bodyText(ui.theme, existing, mutedTextColor)),
@@ -196,7 +210,7 @@ func (ui *DesktopUI) layoutCelloLine(gtx layout.Context, line orders.CelloLine, 
 		label := "Suggested price: $" + orders.FormatCents(*line.ProposedPrice) + "/piece"
 		children = append(children, layout.Rigid(bodyText(ui.theme, label, primaryButtonColor)))
 	}
-	keep := "Keep line as received"
+	keep := "Keep line as ordered"
 	if line.Number == 0 {
 		keep = "Keep order without cello"
 	}

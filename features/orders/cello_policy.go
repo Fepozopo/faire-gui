@@ -10,7 +10,7 @@ import (
 
 const bscBrandID faire.BrandID = "b_9yilp4yy"
 
-// CelloPolicy describes the bundled account rule, independent of an order's eligibility for an automatic proposal.
+// CelloPolicy describes why an account is flagged for cello review.
 type CelloPolicy string
 
 const (
@@ -20,7 +20,14 @@ const (
 	CelloRequiredPaid CelloPolicy = "Required · normally paid"
 	// CelloManual is a note-only policy that never initializes an automatic edit.
 	CelloManual CelloPolicy = "Manual policy"
+	// CelloUsuallyOrders is an optional reminder that keeps the order unchanged by default.
+	CelloUsuallyOrders CelloPolicy = "Usually orders cello"
 )
+
+// RequiresCello reports whether the account has a required free or paid policy.
+func (policy CelloPolicy) RequiresCello() bool {
+	return policy == CelloRequiredFree || policy == CelloRequiredPaid
+}
 
 // celloAccountPolicy keeps the display note separate from the normalized shipping-company key.
 type celloAccountPolicy struct {
@@ -33,11 +40,13 @@ var celloPolicyJSON []byte
 
 var celloPolicies = loadCelloPolicies()
 
-// loadCelloPolicies decodes release-bundled rules and rejects duplicate or empty normalized names as build-time data errors.
+// loadCelloPolicies returns the bundled rules keyed by normalized shipping company, retaining notes only for manual review.
+// Duplicate and empty names are configuration errors.
 func loadCelloPolicies() map[string]celloAccountPolicy {
 	var data struct {
 		Free   []string `json:"required_free"`
 		Paid   []string `json:"required_paid"`
+		Usual  []string `json:"usually_orders"`
 		Manual []struct {
 			Name string `json:"name"`
 			Note string `json:"note"`
@@ -46,7 +55,7 @@ func loadCelloPolicies() map[string]celloAccountPolicy {
 	if err := json.Unmarshal(celloPolicyJSON, &data); err != nil {
 		panic("invalid bundled cello policies: " + err.Error())
 	}
-	policies := make(map[string]celloAccountPolicy, len(data.Free)+len(data.Paid)+len(data.Manual))
+	policies := make(map[string]celloAccountPolicy, len(data.Free)+len(data.Paid)+len(data.Manual)+len(data.Usual))
 	// Reject ambiguous policies rather than letting a later row silently override an account.
 	add := func(name string, policy CelloPolicy, note string) {
 		key := normalizeCelloCompany(name)
@@ -63,6 +72,9 @@ func loadCelloPolicies() map[string]celloAccountPolicy {
 	}
 	for _, item := range data.Manual {
 		add(item.Name, CelloManual, item.Note)
+	}
+	for _, name := range data.Usual {
+		add(name, CelloUsuallyOrders, "")
 	}
 	return policies
 }

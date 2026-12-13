@@ -89,14 +89,16 @@ func ReviewCello(brandID faire.BrandID, source []faire.Order) []CelloReviewEntry
 	return entries
 }
 
-// proposePrice sets the policy's price default for a single eligible line, or a message explaining why no default applies.
+// proposePrice sets a default for a single required line and flags lines that need separate manual attention.
 func (entry *CelloReviewEntry) proposePrice() {
 	if len(entry.Lines) > 1 {
 		entry.ManualIssue = "Multiple CELLO lines. Review each separately; lines will not be combined."
 		return
 	}
-	if entry.Policy == CelloManual {
-		entry.ManualIssue = "No automatic changes for this account."
+	if !entry.Policy.RequiresCello() {
+		if entry.Policy == CelloManual {
+			entry.ManualIssue = "No automatic changes for this account."
+		}
 		return
 	}
 	line := &entry.Lines[0]

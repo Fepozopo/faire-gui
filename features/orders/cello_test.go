@@ -23,8 +23,9 @@ func TestCelloReviewMatchesShippingCompany(t *testing.T) {
 	}{
 		{"b_9yilp4yy", " \tBOOKS  &\n Bookshelves ", 1},
 		{"b_9yilp4yy", "Floral Inspirations", 1},
-		{"b_9yilp4yy", "Floral Inspiration", 0},
-		{"b_9yilp4yy", "Pen Pals Stationery", 0},
+		{"b_9yilp4yy", "Floral Inspiration", 1},
+		{"b_9yilp4yy", "Floral  Inspiratio", 0},
+		{"b_9yilp4yy", "Pen Pals Stationery", 1},
 		{"b_9yilp4yy", "NiLu", 0},
 		{"b_9yilp4yy", "Milk Shop", 0},
 		{"b_9yilp4yy", "", 0},
@@ -34,6 +35,14 @@ func TestCelloReviewMatchesShippingCompany(t *testing.T) {
 		if len(review) != tc.want {
 			t.Errorf("brand %s, company %q: got %d entries, want %d", tc.brand, tc.company, len(review), tc.want)
 		}
+	}
+}
+
+// TestCelloUsuallyOrdersHasNoDefaults verifies that a name-only account gets a reminder without a note or price proposal.
+func TestCelloUsuallyOrdersHasNoDefaults(t *testing.T) {
+	entries := ReviewCello("b_9yilp4yy", []faire.Order{celloOrder("Pen Pals Stationery")})
+	if len(entries) != 1 || entries[0].Policy != CelloUsuallyOrders || entries[0].Note != "" || entries[0].Lines[0].ProposedPrice != nil {
+		t.Fatalf("Pen Pals Stationery: want optional reminder without a note or price proposal, got %+v", entries)
 	}
 }
 
@@ -108,10 +117,17 @@ func TestCelloReviewSuggestsPolicyPrice(t *testing.T) {
 func TestCelloReviewManualCases(t *testing.T) {
 	card := faire.OrderItem{SKU: faire.Ptr("CARD"), Quantity: faire.Ptr(int64(2))}
 	line := faire.OrderItem{SKU: faire.Ptr("CELLO"), Quantity: faire.Ptr(int64(3)), Price: &faire.Money{AmountMinor: faire.Ptr(int64(42))}}
-	for company, note := range map[string]string{"Pigment": "always cello", "Savi Provisions": "Free cello $250+", "The Enchanted Altar": "pockets not jackets"} {
-		entry := ReviewCello("b_9yilp4yy", []faire.Order{celloOrder(company, card, line)})[0]
-		if entry.Note != note || entry.Lines[0].ProposedPrice != nil {
-			t.Fatalf("%s: expected note %q and no proposal, got %+v", company, note, entry)
+	for company, note := range map[string]string{
+		"Savi Provisions":     "Free cello $250+",
+		"The Enchanted Altar": "pockets not jackets",
+		"Kojak DBA Jenny K":   "White envelopes only.",
+		"The General Store":   "Warm white envelopes.",
+		"Fresh Pick'd":        "Send headers in separate envelopes.",
+		"Kariella":            "Does not order cello but messages.",
+	} {
+		entries := ReviewCello("b_9yilp4yy", []faire.Order{celloOrder(company, card, line)})
+		if len(entries) != 1 || entries[0].Policy != CelloManual || entries[0].Note != note || entries[0].Lines[0].ProposedPrice != nil {
+			t.Errorf("%s: expected manual review with note %q and no proposal, got %+v", company, note, entries)
 		}
 	}
 	missingPrice := line

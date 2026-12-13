@@ -15,6 +15,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 	"github.com/Fepozopo/faire-gui/faire"
+	"github.com/Fepozopo/faire-gui/features/orders"
 )
 
 // TestCelloCSVExportReview exercises each CSV scope without catalog requests and checks that only confirmation writes CSV or Faire PDFs.
@@ -23,14 +24,17 @@ func TestCelloCSVExportReview(t *testing.T) {
 		name, brand, company    string
 		kind                    orderExportKind
 		review, cancel, pdf     bool
-		includeBox              bool
+		includeBox, noCello     bool
 		wantQuantity, wantPrice string
+		wantStatus              string
 	}{
 		{name: "cancel New", brand: "b_9yilp4yy", company: "MILK", kind: orderExportNew, review: true, cancel: true, pdf: true},
 		{name: "approve Backordered after entering quantity with PDF", brand: "b_9yilp4yy", company: "Open House", kind: orderExportBackordered, review: true, pdf: true, includeBox: true, wantQuantity: "5", wantPrice: "0.42"},
-		{name: "approve Selected manual account without edits", brand: "b_9yilp4yy", company: "Pigment", kind: orderExportSelected, review: true, wantQuantity: "3", wantPrice: "0.29"},
+		{name: "approve Selected manual account without edits", brand: "b_9yilp4yy", company: "Kojak DBA Jenny K", kind: orderExportSelected, review: true, wantQuantity: "3", wantPrice: "0.29"},
 		{name: "approve Selected and remove existing line", brand: "b_9yilp4yy", company: "MILK", kind: orderExportSelected, review: true},
-		{name: "unmatched BSC bypasses review", brand: "b_9yilp4yy", company: "Floral Inspiration", kind: orderExportNew, wantQuantity: "3", wantPrice: "0.29"},
+		{name: "usual account with cello keeps the original line", brand: "b_9yilp4yy", company: "Banter Bookshop", kind: orderExportNew, review: true, wantQuantity: "3", wantPrice: "0.29", wantStatus: "CELLO on this order."},
+		{name: "usual account without cello keeps the order unchanged", brand: "b_9yilp4yy", company: "Pen Pals Stationery", kind: orderExportSelected, review: true, noCello: true, wantStatus: "No CELLO ordered. Consider checking with the customer."},
+		{name: "unmatched BSC bypasses review", brand: "b_9yilp4yy", company: "Floral Inspiratio", kind: orderExportNew, wantQuantity: "3", wantPrice: "0.29"},
 		{name: "other brand bypasses review", brand: "b_22rl4c1962", company: "MILK", kind: orderExportSelected, wantQuantity: "3", wantPrice: "0.29"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -47,8 +51,10 @@ func TestCelloCSVExportReview(t *testing.T) {
 				Address: &faire.Address{CompanyName: &tc.company},
 				Items: []faire.OrderItem{
 					{SKU: faire.Ptr("CARD"), ProductID: faire.Ptr(faire.ProductID("p_card")), Quantity: faire.Ptr(int64(6))},
-					{SKU: faire.Ptr("CELLO"), Quantity: faire.Ptr(int64(3)), Price: &faire.Money{AmountMinor: faire.Ptr(int64(29))}},
 				},
+			}
+			if !tc.noCello {
+				order.Items = append(order.Items, faire.OrderItem{SKU: faire.Ptr("CELLO"), Quantity: faire.Ptr(int64(3)), Price: &faire.Money{AmountMinor: faire.Ptr(int64(29))}})
 			}
 			if tc.includeBox {
 				order.Items = append(order.Items, faire.OrderItem{SKU: faire.Ptr("BOX"), Quantity: faire.Ptr(int64(3))})
@@ -107,6 +113,12 @@ func TestCelloCSVExportReview(t *testing.T) {
 				if dialog == nil || len(dialog.request.entries) != 1 {
 					t.Fatal("expected exactly one matched order in the review dialog")
 				}
+				if tc.wantStatus != "" {
+					entry := dialog.request.entries[0]
+					if entry.Policy != orders.CelloUsuallyOrders || celloOrderStatus(entry) != tc.wantStatus {
+						t.Fatalf("got policy %q and status %q, want optional reminder with status %q", entry.Policy, celloOrderStatus(entry), tc.wantStatus)
+					}
+				}
 				assertDownloadsAbsent(t, downloads)
 				if len(pdfRequests) != 0 {
 					t.Fatal("requested a Faire PDF before review confirmation")
@@ -122,7 +134,7 @@ func TestCelloCSVExportReview(t *testing.T) {
 				}
 				switch tc.company {
 				case "Open House":
-					if got := celloOrderQuantityLabel(dialog.request.entries[0]); got != "Non-CELLO units: 9 · Lines: 2" {
+					if got := celloOrderQuantityLabel(dialog.request.entries[0]); got != "Units: 9 · Lines: 2" {
 						t.Fatalf("review summary = %q, want nine units on two non-CELLO lines", got)
 					}
 					input := &dialog.inputs[0][0]
