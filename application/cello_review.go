@@ -96,7 +96,10 @@ func (controller *ordersController) confirmCelloReview() {
 	controller.startWorker(func() { write(edits) })
 }
 
-// layoutCelloReview renders an order-by-order modal with a scrollable list and fixed export and cancel actions.
+// celloReviewWidth gives the order summary and line controls more room than a standard modal.
+const celloReviewWidth unit.Dp = 660
+
+// layoutCelloReview renders a wide, scrollable order review with fixed export and cancel actions.
 func (ui *DesktopUI) layoutCelloReview(gtx layout.Context) layout.Dimensions {
 	dialog := ui.orders.view.celloReview
 	// Gio's button layout drains click events. Capture them now, then render to process pending editor input before confirming.
@@ -105,7 +108,7 @@ func (ui *DesktopUI) layoutCelloReview(gtx layout.Context) layout.Dimensions {
 	if dialog.request.includePackingSlips {
 		description += " Packing slips come from Faire and will not show these changes."
 	}
-	dimensions := modalPanel(gtx, ui, "Review cello", func(gtx layout.Context) layout.Dimensions {
+	dimensions := modalPanel(gtx, ui, "Review cello", celloReviewWidth, func(gtx layout.Context) layout.Dimensions {
 		gtx.Constraints.Min.X = gtx.Constraints.Max.X
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(bodyText(ui.theme, description, mutedTextColor)),

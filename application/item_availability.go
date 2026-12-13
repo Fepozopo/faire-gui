@@ -155,7 +155,7 @@ func (ui *DesktopUI) layoutItemAvailabilityConfirmationModal(gtx layout.Context)
 	title += " unavailable?"
 	description := "Faire will receive an available quantity of 0 for each selected variant. This action cannot be undone from this screen after submission."
 	labels := availabilityDraftSummary(view.orderDetail.Items, view.pendingUnavailable)
-	return modalPanel(gtx, ui, title, func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, title, standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		children := []layout.FlexChild{
 			layout.Rigid(bodyText(ui.theme, description, mutedTextColor)),
 		}
@@ -189,7 +189,7 @@ func (ui *DesktopUI) layoutAvailabilityDiscardRefreshModal(gtx layout.Context) l
 		ui.refreshOrderDetailNow()
 		ui.invalidate()
 	}
-	return modalPanel(gtx, ui, "Discard pending availability changes?", func(gtx layout.Context) layout.Dimensions {
+	return modalPanel(gtx, ui, "Discard pending availability changes?", standardModalWidth, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(bodyText(ui.theme, "Refreshing replaces the current order detail with Faire's latest data and discards the selected item availability changes.", mutedTextColor)),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(18)}.Layout),
