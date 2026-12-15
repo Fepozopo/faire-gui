@@ -13,7 +13,7 @@ import (
 	"github.com/Fepozopo/faire-gui/features/payouts"
 )
 
-// TestPayoutSequenceDailyCheckpoint verifies persisted numeric/mixed/letter offsets, legacy defaults, and local-date resets.
+// TestPayoutSequenceDailyCheckpoint verifies persisted offsets, legacy defaults, local-date resets, and preservation of the Sage preference.
 func TestPayoutSequenceDailyCheckpoint(t *testing.T) {
 	t.Parallel()
 	local := time.FixedZone("business", -5*60*60)
@@ -53,9 +53,9 @@ func TestPayoutSequenceDailyCheckpoint(t *testing.T) {
 			}
 			assertPayoutCheckpoint(t, settingsFile, tc.date.Format("2006-01-02"), tc.wantNext)
 			if tc.checkpoint != "" {
-				enabled, err := loadSageFulfillmentSettingsFile(settingsFile)
-				if err != nil || !enabled {
-					t.Fatalf("Sage setting after export(%s) = (%t, %v); want (true, nil)", tc.name, enabled, err)
+				settings, err := loadSettingsFile(settingsFile)
+				if err != nil || !settings.SageFulfillment.Enabled {
+					t.Fatalf("Sage setting after export(%s) = (%t, %v); want (true, nil)", tc.name, settings.SageFulfillment.Enabled, err)
 				}
 			}
 		})

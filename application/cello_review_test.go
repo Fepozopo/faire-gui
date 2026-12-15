@@ -19,25 +19,41 @@ import (
 	"github.com/Fepozopo/faire-gui/features/orders"
 )
 
-// TestCelloCSVExportReview exercises each CSV scope without catalog requests and checks that confirmation
-// applies edits only to the CSV, while cancellation writes nothing.
+// TestCelloCSVExportReview exercises each CSV scope with external rules and no catalog requests.
+// Confirmation applies edits only to the CSV, while blocking and cancellation write nothing.
 func TestCelloCSVExportReview(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shared policies.json")
+	const fixture = `{
+		"required_free": ["MILK"], "required_paid": ["Open House"],
+		"manual_review": [{"name":"Custom Account", "note":"Ship separately."}],
+		"usually_orders": ["Banter Bookshop", "Pen Pals Stationery"]
+	}`
+	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := orders.LoadCelloPolicies(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, brand, company     string
 		kind                     orderExportKind
 		review, cancel, pdf, raw bool
 		includeBox, noCello      bool
+		unconfigured, blocked    bool
 		wantQuantity, wantPrice  string
 		wantStatus               string
 	}{
 		{name: "cancel New", brand: "b_9yilp4yy", company: "MILK", kind: orderExportNew, review: true, cancel: true, pdf: true, raw: true},
 		{name: "approve Backordered after entering quantity with PDF", brand: "b_9yilp4yy", company: "Open House", kind: orderExportBackordered, review: true, pdf: true, raw: true, includeBox: true, wantQuantity: "5", wantPrice: "0.42"},
-		{name: "approve Selected manual account without edits", brand: "b_9yilp4yy", company: "Kojak DBA Jenny K", kind: orderExportSelected, review: true, wantQuantity: "3", wantPrice: "0.29"},
+		{name: "approve Selected manual account without edits", brand: "b_9yilp4yy", company: "Custom Account", kind: orderExportSelected, review: true, wantQuantity: "3", wantPrice: "0.29"},
 		{name: "approve Selected and remove existing line", brand: "b_9yilp4yy", company: "MILK", kind: orderExportSelected, review: true, raw: true},
 		{name: "usual account with cello keeps the original line", brand: "b_9yilp4yy", company: "Banter Bookshop", kind: orderExportNew, review: true, wantQuantity: "3", wantPrice: "0.29", wantStatus: "CELLO on this order."},
 		{name: "usual account without cello keeps the order unchanged", brand: "b_9yilp4yy", company: "Pen Pals Stationery", kind: orderExportSelected, review: true, noCello: true, wantStatus: "No CELLO ordered. Consider checking with the customer."},
 		{name: "unmatched BSC bypasses review", brand: "b_9yilp4yy", company: "Floral Inspiratio", kind: orderExportNew, wantQuantity: "3", wantPrice: "0.29"},
-		{name: "other brand bypasses review", brand: "b_22rl4c1962", company: "MILK", kind: orderExportSelected, wantQuantity: "3", wantPrice: "0.29"},
+		{name: "BSC without a policy file is blocked", brand: "b_9yilp4yy", company: "MILK", kind: orderExportNew, unconfigured: true, blocked: true, pdf: true, raw: true},
+		{name: "other brand does not require a policy file", brand: "b_22rl4c1962", company: "MILK", kind: orderExportSelected, unconfigured: true, wantQuantity: "3", wantPrice: "0.29"},
+		{name: "other brand ignores loaded policy", brand: "b_22rl4c1962", company: "MILK", kind: orderExportSelected, wantQuantity: "3", wantPrice: "0.29"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
@@ -65,6 +81,11 @@ func TestCelloCSVExportReview(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				var response any
+				if tc.blocked && r.URL.Path != "/brands/profile" {
+					t.Errorf("blocked export requested %q", r.URL.Path)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
 				switch r.URL.Path {
 				case "/brands/profile":
 					response = faire.BrandProfile{BrandID: faire.Ptr(faire.BrandID(tc.brand))}
@@ -108,8 +129,20 @@ func TestCelloCSVExportReview(t *testing.T) {
 			controller := ui.orders
 			controller.exportRequestID = 1
 			controller.view.exporting = true
-			controller.exportOrders(1, client, tc.kind, []faire.OrderID{"bo_review"}, orderExportOptions{IncludeHeader: true, IncludeRawJSON: tc.raw, IncludePackingSlips: tc.pdf})
+			var policies *orders.CelloPolicies
+			if !tc.unconfigured {
+				policies = loaded
+			}
+			controller.exportOrders(1, client, tc.kind, []faire.OrderID{"bo_review"}, orderExportOptions{IncludeHeader: true, IncludeRawJSON: tc.raw, IncludePackingSlips: tc.pdf}, policies)
 			controller.drainExportResults()
+			if tc.blocked {
+				view := &controller.view
+				if !view.csvExportBlockedOpen || !strings.Contains(view.state.Status, "Settings") || view.celloReview != nil || view.csvExportCompletedOpen {
+					t.Fatalf("want a blocked export with settings guidance, got status %q (blocked: %t)", view.state.Status, view.csvExportBlockedOpen)
+				}
+				assertDownloadsAbsent(t, downloads)
+				return
+			}
 			if tc.review {
 				dialog := controller.view.celloReview
 				if dialog == nil || len(dialog.request.entries) != 1 {

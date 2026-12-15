@@ -12,8 +12,8 @@ import (
 	"github.com/Fepozopo/faire-gui/features/payouts"
 )
 
-// TestLoadSageFulfillmentSettingsFileDefaultsDisabled verifies startup creates nothing and ignores the retired Sage settings document.
-func TestLoadSageFulfillmentSettingsFileDefaultsDisabled(t *testing.T) {
+// TestLoadSettingsFileDefaults verifies startup creates nothing and ignores the retired Sage settings document.
+func TestLoadSettingsFileDefaults(t *testing.T) {
 	for _, test := range []struct {
 		name       string
 		legacyFile bool
@@ -33,9 +33,9 @@ func TestLoadSageFulfillmentSettingsFileDefaultsDisabled(t *testing.T) {
 				}
 			}
 
-			enabled, err := loadSageFulfillmentSettingsFile(path)
-			if err != nil || enabled {
-				t.Fatalf("loadSageFulfillmentSettingsFile(%q) = (%t, %v), want (false, nil)", path, enabled, err)
+			settings, err := loadSettingsFile(path)
+			if err != nil || settings.SageFulfillment.Enabled || settings.CelloPolicyPath != "" {
+				t.Fatalf("loadSettingsFile(%q) = (%+v, %v), want default preferences", path, settings, err)
 			}
 			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("os.Stat(%q) error = %v, want os.ErrNotExist after reading", path, err)
@@ -64,9 +64,9 @@ func TestSaveSageFulfillmentSettingsFileRoundTripsEnabledState(t *testing.T) {
 				t.Fatalf("saveSageFulfillmentSettingsFile(%q, %t) error = %v, want nil", path, test.enabled, err)
 			}
 
-			enabled, err := loadSageFulfillmentSettingsFile(path)
-			if err != nil || enabled != test.enabled {
-				t.Fatalf("loadSageFulfillmentSettingsFile(%q) = (%t, %v), want (%t, nil)", path, enabled, err, test.enabled)
+			settings, err := loadSettingsFile(path)
+			if err != nil || settings.SageFulfillment.Enabled != test.enabled {
+				t.Fatalf("loadSettingsFile(%q) = (%+v, %v), want Sage enabled=%t", path, settings, err, test.enabled)
 			}
 			data, err := os.ReadFile(path)
 			if err != nil {

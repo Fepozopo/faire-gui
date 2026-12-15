@@ -52,7 +52,7 @@ func TestOrderExportRawJSONPreservesEveryListResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	ui := newDesktopUI(t.Context(), func() {}, nil, nil, nil, "")
-	ui.orders.exportOrders(0, client, orderExportNew, nil, orderExportOptions{IncludeRawJSON: true})
+	ui.orders.exportOrders(0, client, orderExportNew, nil, orderExportOptions{IncludeRawJSON: true}, nil)
 	ui.orders.drainExportResults()
 	message := ui.orders.view.completedExport.completionMessage()
 	if !ui.orders.view.csvExportCompletedOpen || !strings.Contains(message, ".json") {

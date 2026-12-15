@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Fepozopo/faire-gui/features/orders"
 	"github.com/Fepozopo/faire-gui/features/payouts"
 )
 
@@ -27,6 +28,7 @@ type applicationSettings struct {
 	Version         int                     `json:"version"`
 	SageFulfillment sageFulfillmentSettings `json:"sageFulfillment"`
 	PayoutSequence  payoutSequenceSettings  `json:"payoutSequence,omitzero"`
+	CelloPolicyPath string                  `json:"celloPolicyPath,omitzero"`
 }
 
 // payoutSequenceSettings stores the full local calendar date and next zero-based deposit suffix offset.
@@ -48,24 +50,6 @@ func settingsPath() (string, error) {
 		return "", fmt.Errorf("locate user configuration directory: %w", err)
 	}
 	return filepath.Join(configDirectory, "faire-gui", settingsFilename), nil
-}
-
-// loadSageFulfillmentSettings reads the shared settings document and defaults to disabled when it is absent.
-func loadSageFulfillmentSettings() (bool, error) {
-	path, err := settingsPath()
-	if err != nil {
-		return false, err
-	}
-	return loadSageFulfillmentSettingsFile(path)
-}
-
-// loadSageFulfillmentSettingsFile reads the Sage opt-in value from path without creating a missing file.
-func loadSageFulfillmentSettingsFile(path string) (bool, error) {
-	settings, err := loadSettingsFile(path)
-	if err != nil {
-		return false, err
-	}
-	return settings.SageFulfillment.Enabled, nil
 }
 
 // loadSettingsFile reads shared preferences and the payout checkpoint, returning zero defaults for a missing path.
@@ -120,6 +104,26 @@ func saveSageFulfillmentSettingsFile(path string, enabled bool) error {
 	}
 	settings.SageFulfillment.Enabled = enabled
 	return saveSettingsFile(path, settings)
+}
+
+// saveCelloPolicyFile validates the policy at policyPath before persisting its path in the settings document.
+// It returns the loaded snapshot only if the updated settings were saved; invalid choices leave the preferences unchanged.
+func saveCelloPolicyFile(settingsPath, policyPath string) (*orders.CelloPolicies, error) {
+	policies, err := orders.LoadCelloPolicies(policyPath)
+	if err != nil {
+		return nil, err
+	}
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	settings, err := loadSettingsFile(settingsPath)
+	if err != nil {
+		return nil, err
+	}
+	settings.CelloPolicyPath = policyPath
+	if err := saveSettingsFile(settingsPath, settings); err != nil {
+		return nil, err
+	}
+	return policies, nil
 }
 
 // saveSettingsFile atomically replaces path with settings using owner-only permissions, returning filesystem or encoding errors.

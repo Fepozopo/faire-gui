@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"runtime"
+	"strings"
 	"unicode/utf16"
 	"unsafe"
 
@@ -60,9 +61,9 @@ type openFilename struct {
 var _ [openFilenameSize64 - unsafe.Sizeof(openFilename{})]byte
 var _ [unsafe.Sizeof(openFilename{}) - openFilenameSize64]byte
 
-// chooseCSVFile displays Windows' Explorer-style native Open dialog without starting a console process.
-// ctx prevents opening after shutdown; it returns the chosen path or an error for cancellation or dialog failure.
-func chooseCSVFile(ctx context.Context) (string, error) {
+// chooseFile displays Windows' native Open dialog with a filter for extension without starting a console process.
+// ctx prevents opening after shutdown; the function returns the chosen path or an error for cancellation or dialog failure.
+func chooseFile(ctx context.Context, extension string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -70,12 +71,15 @@ func chooseCSVFile(ctx context.Context) (string, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
-	title, err := windows.UTF16PtrFromString("Select a CSV file")
+	// UTF16PtrFromString provides the NUL-terminated prompt required by the Windows dialog.
+	label := strings.ToUpper(extension)
+	title, err := windows.UTF16PtrFromString("Select a " + label + " file")
 	if err != nil {
 		return "", err
 	}
 	// OPENFILENAMEW expects a double-NUL-terminated list of display-name/pattern pairs.
-	filter := utf16.Encode([]rune("CSV files (*.csv)\x00*.csv\x00All files (*.*)\x00*.*\x00\x00"))
+	pattern := "*." + extension
+	filter := utf16.Encode([]rune(label + " files (" + pattern + ")\x00" + pattern + "\x00All files (*.*)\x00*.*\x00\x00"))
 	file := make([]uint16, maxFilePath)
 	dialog := openFilename{
 		structSize: uint32(unsafe.Sizeof(openFilename{})),
@@ -101,5 +105,6 @@ func chooseCSVFile(ctx context.Context) (string, error) {
 		}
 		return "", fmt.Errorf("file selection canceled")
 	}
+	// UTF16ToString decodes only the chosen path, stopping at the buffer's first NUL.
 	return windows.UTF16ToString(file), nil
 }

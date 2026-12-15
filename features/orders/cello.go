@@ -37,16 +37,13 @@ type CelloLine struct {
 	orderIndex, itemIndex           int
 }
 
-// ReviewCello returns one entry per policy match for the authenticated brand using only the source orders.
+// Review returns one entry per policy match in the supplied BSC orders, in source order.
 // Order items do not reliably distinguish cards from other products, so this never proposes a final quantity.
-func ReviewCello(brandID faire.BrandID, source []faire.Order) []CelloReviewEntry {
-	if brandID != bscBrandID {
-		return nil
-	}
+func (policies *CelloPolicies) Review(source []faire.Order) []CelloReviewEntry {
 	var entries []CelloReviewEntry
 	for index, order := range source {
 		company := addressValue(order.Address, func(address *faire.Address) *string { return address.CompanyName })
-		policy, matched := celloPolicies[normalizeCelloCompany(company)]
+		policy, matched := policies.accounts[normalizeCelloCompany(company)]
 		if !matched {
 			continue
 		}

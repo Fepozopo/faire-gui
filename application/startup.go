@@ -2,20 +2,22 @@ package application
 
 import (
 	"github.com/Fepozopo/faire-gui/connections"
+	"github.com/Fepozopo/faire-gui/features/orders"
 	"github.com/Fepozopo/faire-gui/internal/ordersstore"
 )
 
-// startupResult transfers fully prepared non-secret connection metadata and Orders storage to Gio's frame goroutine.
-// manager and connections become UI-owned after receipt, store is closed during UI shutdown, and status is safe to display to the user.
+// startupResult transfers prepared connections, Orders storage, and settings to Gio's frame goroutine.
+// The UI owns the manager and store after receipt, applies the policy snapshot, and closes the store at shutdown.
 type startupResult struct {
 	manager                *connections.Manager
 	connections            []connections.Connection
 	store                  ordersstore.Store
 	sageFulfillmentEnabled bool
+	celloPolicy            celloPolicyResult
 	status                 string
 }
 
-// startStartupPreparation loads the Sage opt-in setting, connection metadata, local Orders database, and automatic update check after Gio has requested its first frame.
+// startStartupPreparation loads settings, the configured cello policy file, connections, and local Orders storage and starts the first update check after Gio requests its first frame.
 // It has no parameters or return value; it starts only once, and background work publishes safe values so only Gio's frame goroutine mutates UI state.
 func (ui *DesktopUI) startStartupPreparation() {
 	if ui.startupPreparationStarted {
@@ -25,10 +27,9 @@ func (ui *DesktopUI) startStartupPreparation() {
 	ui.preparingStartup = true
 	ui.startUpdateCheck(false)
 	ui.startWorker(func() {
-		sageFulfillmentEnabled, settingsErr := loadSageFulfillmentSettings()
+		sageFulfillmentEnabled, celloPolicy, settingsErr := loadStartupPreferences()
 		manager, savedConnections, startupStatus := loadSavedConnections(ui.ctx)
 		if settingsErr != nil {
-			sageFulfillmentEnabled = false
 			startupStatus = startupStatus + " Sage fulfillment integration was left disabled because its setting could not be read."
 		}
 		store, storeErr := openOrdersStore(ui.ctx)
@@ -40,13 +41,32 @@ func (ui *DesktopUI) startStartupPreparation() {
 			connections:            savedConnections,
 			store:                  store,
 			sageFulfillmentEnabled: sageFulfillmentEnabled,
+			celloPolicy:            celloPolicy,
 			status:                 startupStatus,
 		})
 	})
 }
 
+// loadStartupPreferences reads the per-user settings and the configured policy file, if present.
+// It returns Sage's opt-in state, the policy load result, and any error reading application settings. A policy-specific failure leaves the Sage setting usable.
+func loadStartupPreferences() (bool, celloPolicyResult, error) {
+	path, err := settingsPath()
+	if err != nil {
+		return false, celloPolicyResult{err: err}, err
+	}
+	settings, err := loadSettingsFile(path)
+	if err != nil {
+		return false, celloPolicyResult{err: err}, err
+	}
+	policy := celloPolicyResult{path: settings.CelloPolicyPath}
+	if policy.path != "" {
+		policy.policies, policy.err = orders.LoadCelloPolicies(policy.path)
+	}
+	return settings.SageFulfillment.Enabled, policy, nil
+}
+
 // publishStartupResult sends a completed startup result unless shutdown began before the UI could own its Orders store.
-// result is closed here on cancellation because no frame will receive it and therefore no later shutdown path can release the store.
+// On cancellation before delivery, it closes result.store because the frame loop will not take ownership.
 func (ui *DesktopUI) publishStartupResult(result startupResult) {
 	if ui.ctx.Err() != nil {
 		if result.store != nil {
@@ -64,7 +84,7 @@ func (ui *DesktopUI) publishStartupResult(result startupResult) {
 	}
 }
 
-// drainStartupResults applies completed startup work on the Gio frame goroutine and makes the full application interactive.
+// drainStartupResults applies prepared storage and settings on the Gio frame goroutine and makes the application interactive.
 // It has no parameters or return value; it consumes every queued result, though production publishes exactly one result per application run.
 func (ui *DesktopUI) drainStartupResults() {
 	for {
@@ -75,6 +95,16 @@ func (ui *DesktopUI) drainStartupResults() {
 			ui.orders.manager = result.manager
 			ui.orders.store = result.store
 			ui.sageFulfillmentEnabled = result.sageFulfillmentEnabled
+			ui.orders.celloPolicies = result.celloPolicy.policies
+			ui.celloPolicy.path.SetText(result.celloPolicy.path)
+			switch {
+			case result.celloPolicy.err != nil:
+				ui.celloPolicy.status = "BSC CSV exports are blocked. Could not load the cello policy: " + result.celloPolicy.err.Error()
+			case result.celloPolicy.policies == nil:
+				ui.celloPolicy.status = "Choose a policy file to enable BSC CSV exports."
+			default:
+				ui.celloPolicy.status = "Cello policy file loaded."
+			}
 			ui.status = result.status
 			ui.preparingStartup = false
 			ui.startSageFulfillmentListener()

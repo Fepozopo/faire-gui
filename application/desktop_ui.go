@@ -27,10 +27,12 @@ const (
 	ordersTab
 	// payoutsTab displays the local Faire-to-Sage cash receipts export.
 	payoutsTab
+	// celloPolicyTab displays the BSC policy file setting.
+	celloPolicyTab
 )
 
 // DesktopUI owns stable Gio widget state and the non-secret state needed to render the desktop application.
-// Its methods run on Gio's frame goroutine, while startup, profile, order, payout, update, and Sage fulfillment workers publish results through channels.
+// Its methods run on Gio's frame goroutine, while startup, settings, profile, order, payout, update, and Sage fulfillment workers publish results through channels.
 type DesktopUI struct {
 	ctx            context.Context
 	cancel         context.CancelFunc
@@ -60,11 +62,12 @@ type DesktopUI struct {
 	sageFulfillmentListenerResults  chan sageFulfillmentListenerResult
 	sageFulfillmentRecovery         *sageFulfillmentRecovery
 
-	// orders is the feature-owned Orders component. The shell supplies only immutable connection scope and handles cross-feature status.
-	orders     *ordersController
-	payouts    payoutPageState
-	editorMode connectionEditorMode
-	editing    connections.Connection
+	// orders is the feature-owned Orders component. The shell supplies connection scope and the loaded cello policy snapshot.
+	orders      *ordersController
+	payouts     payoutPageState
+	celloPolicy celloPolicyPageState
+	editorMode  connectionEditorMode
+	editing     connections.Connection
 
 	status           string
 	managementStatus string
@@ -88,6 +91,7 @@ type DesktopUI struct {
 	settingsButton         widget.Clickable
 	settingsBrandProfile   widget.Clickable
 	settingsConnections    widget.Clickable
+	settingsCelloPolicy    widget.Clickable
 	sageFulfillmentToggle  widget.Clickable
 	checkForUpdates        widget.Clickable
 	updateLater            widget.Clickable
@@ -204,6 +208,7 @@ func newDesktopUIWithOrders(ctx context.Context, cancel context.CancelFunc, wind
 	}
 	ui.configureEditors()
 	ui.payouts.results = make(chan payoutResult, 1)
+	ui.celloPolicy.results = make(chan celloPolicyResult, 1)
 	ui.payouts.list.Axis = layout.Vertical
 	ui.resetOrdersState()
 	ui.brandsList.Axis = layout.Vertical
@@ -214,7 +219,7 @@ func newDesktopUIWithOrders(ctx context.Context, cancel context.CancelFunc, wind
 
 // configureEditors applies persistent field behavior once, rather than recreating editor state every frame.
 // The masked token editor is the only UI state that can contain a direct access token.
-// Gio single-line editors keep payout paths, deposit descriptions, check numbers, and comments on one line.
+// Gio single-line editors keep paths, deposit descriptions, check numbers, and comments on one line.
 func (ui *DesktopUI) configureEditors() {
 	ui.labelEditor.SingleLine = true
 	ui.environmentEditor.SingleLine = true
@@ -225,6 +230,7 @@ func (ui *DesktopUI) configureEditors() {
 	ui.payouts.description.SingleLine = true
 	ui.payouts.checkNo.SingleLine = true
 	ui.payouts.comment.SingleLine = true
+	ui.celloPolicy.path.SingleLine = true
 }
 
 // resetOrdersState creates a fresh default order query, clears the connection-scoped New-order count,

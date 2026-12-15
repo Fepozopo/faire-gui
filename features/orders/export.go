@@ -14,14 +14,15 @@ import (
 // SalesSource identifies the sales-source value required by the downstream CSV consumer.
 type SalesSource string
 
-const bscSalesSource SalesSource = "BSC"
+// BSCSalesSource identifies the CSV sales source that requires cello review.
+const BSCSalesSource SalesSource = "BSC"
 
 // salesSourceByBrandID maps approved Faire brand IDs to their required CSV sales-source values.
 var salesSourceByBrandID = map[faire.BrandID]SalesSource{
 	"b_wpz8vfrdu5": "21",
 	"b_56pfaass":   "ASC",
 	"b_22rl4c1962": "BJP",
-	bscBrandID:     bscSalesSource,
+	"b_9yilp4yy":   BSCSalesSource,
 	"b_53p4jwgf6g": "GTG",
 	"b_amtnu83oc0": "OAT",
 	"b_ukhf47wscj": "SM",
@@ -54,7 +55,7 @@ func WriteCSV(writer io.Writer, saleSource SalesSource, source []faire.Order, in
 		}
 	}
 	var edited map[int]map[int]CelloEdit
-	if saleSource == bscSalesSource && len(edits) > 0 {
+	if saleSource == BSCSalesSource && len(edits) > 0 {
 		edited = make(map[int]map[int]CelloEdit)
 		for _, edit := range edits {
 			if edited[edit.orderIndex] == nil {

@@ -44,13 +44,14 @@ type ordersLoadRequest struct {
 }
 
 // ordersController owns Orders dependencies, asynchronous coordination, request identities, and presentation state.
-// Its workers capture immutable requests and publish safe value results; frame-loop callers alone mutate view.
+// Its workers capture immutable requests, including the loaded cello policy snapshot for BSC exports. Frame-loop callers alone mutate view or replace the snapshot.
 type ordersController struct {
-	ctx     context.Context
-	store   ordersstore.Store
-	manager *connections.Manager
-	workers *sync.WaitGroup
-	view    ordersViewState
+	ctx           context.Context
+	store         ordersstore.Store
+	manager       *connections.Manager
+	workers       *sync.WaitGroup
+	view          ordersViewState
+	celloPolicies *orders.CelloPolicies
 
 	loadResults         chan orderLoadResult
 	detailResults       chan orderDetailResult

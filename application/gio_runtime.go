@@ -85,7 +85,7 @@ func (ui *DesktopUI) closePendingStartupStores() {
 	}
 }
 
-// runWindow handles Gio window events, begins startup work on its first frame, drains background results including Sage fulfillment and local payout exports, and submits complete frames.
+// runWindow handles Gio window events, begins startup work on its first frame, drains background workflow and settings results, and submits complete frames.
 // It releases in-memory Orders presentation data, closes persistent storage, and cancels background work when Gio reports window destruction.
 func (ui *DesktopUI) runWindow() error {
 	defer ui.shutdown()
@@ -113,6 +113,7 @@ func (ui *DesktopUI) runWindow() error {
 			ui.drainOrderProcessingResults()
 			ui.drainOrderExportResults()
 			ui.drainPayoutResults()
+			ui.drainCelloPolicyResults()
 			ui.drainUpdateResults()
 			ui.drainUpdateInstallResults()
 			ui.Layout(gtx)

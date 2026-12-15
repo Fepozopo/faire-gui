@@ -127,7 +127,7 @@ func (ui *DesktopUI) choosePayoutFile(field string) {
 	ui.workers.Add(1)
 	go func() {
 		defer ui.workers.Done()
-		path, err := chooseCSVFile(ui.ctx)
+		path, err := chooseFile(ui.ctx, "csv")
 		result := payoutResult{field: field, path: path}
 		if err != nil && ui.ctx.Err() == nil {
 			result.status = "File selection was canceled or unavailable. You can enter the file path manually."

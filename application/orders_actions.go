@@ -1113,7 +1113,7 @@ func (ui *DesktopUI) invalidate() {
 }
 
 // startOrderExport validates one configured export and starts the required API work without blocking Gio's frame loop.
-// kind identifies the order scope; options select the CSV header and optional files. Completion is published to the frame loop.
+// kind identifies the order scope; options select the CSV header and optional files. The worker captures the current cello policies and publishes completion to the frame loop.
 func (ui *DesktopUI) startOrderExport(kind orderExportKind, options orderExportOptions) {
 	// Close before validation so any actionable failure is visible on the Orders page.
 	ui.orders.view.exportDialog = orderExportDialogState{}
@@ -1137,13 +1137,14 @@ func (ui *DesktopUI) startOrderExport(kind orderExportKind, options orderExportO
 	connectionID := ui.activeConnectionID
 	ui.orders.view.state.Status = "Exporting orders…"
 	controller := ui.orders
+	policies := controller.celloPolicies
 	controller.startWorker(func() {
 		client, _, err := controller.manager.Client(controller.ctx, connectionID, connections.ClientOptions{})
 		if err != nil {
 			controller.publishOrderExportResult(orderExportResult{RequestID: requestID, Status: ordersExportErrorMessage(err)})
 			return
 		}
-		controller.exportOrders(requestID, client, kind, selectedIDs, options)
+		controller.exportOrders(requestID, client, kind, selectedIDs, options, policies)
 	})
 }
 
@@ -1175,8 +1176,8 @@ func (ui *DesktopUI) startSelectedPackingSlipExport() {
 }
 
 // exportOrders uses the authenticated client to retrieve the export scope and either requests a cello review or writes the artifacts directly.
-// requestID scopes the result; kind and selectedIDs select the orders, and options specify the CSV header and optional files.
-func (controller *ordersController) exportOrders(requestID uint64, client *faire.Client, kind orderExportKind, selectedIDs []faire.OrderID, options orderExportOptions) {
+// requestID scopes the result; kind and selectedIDs select orders, options specify output files, and policies must be loaded for BSC exports.
+func (controller *ordersController) exportOrders(requestID uint64, client *faire.Client, kind orderExportKind, selectedIDs []faire.OrderID, options orderExportOptions, policies *orders.CelloPolicies) {
 	profile, err := client.Brands.Profile(controller.ctx)
 	if err != nil {
 		controller.publishOrderExportResult(orderExportResult{RequestID: requestID, Status: ordersExportErrorMessage(err)})
@@ -1185,6 +1186,10 @@ func (controller *ordersController) exportOrders(requestID uint64, client *faire
 	saleSource, configured := exportSalesSource(profile)
 	if !configured {
 		controller.publishOrderExportResult(orderExportResult{RequestID: requestID, Status: "CSV export is not configured for this connection's Faire brand.", Blocked: true})
+		return
+	}
+	if saleSource == orders.BSCSalesSource && policies == nil {
+		controller.publishOrderExportResult(orderExportResult{RequestID: requestID, Status: "BSC exports require a valid cello policy file. Open Settings → Cello policy file to configure it.", Blocked: true})
 		return
 	}
 	service := client.Orders
@@ -1208,7 +1213,10 @@ func (controller *ordersController) exportOrders(requestID uint64, client *faire
 		return
 	}
 
-	entries := orders.ReviewCello(*profile.BrandID, source)
+	var entries []orders.CelloReviewEntry
+	if saleSource == orders.BSCSalesSource {
+		entries = policies.Review(source)
+	}
 	if len(entries) > 0 {
 		// The continuation owns the exact reviewed order snapshot. No worker waits on the dialog and no files are opened yet.
 		controller.publishOrderExportResult(orderExportResult{

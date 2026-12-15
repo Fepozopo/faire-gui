@@ -15,7 +15,7 @@ import (
 )
 
 // layoutSidebar renders the persistent application navigation, active-connection switcher, and Settings entry.
-// Brand profile and Connections are available only through Settings; Products and Customers remain non-interactive.
+// Brand profile, Connections, and the cello policy file page are available only through Settings; Products and Customers remain non-interactive.
 func (ui *DesktopUI) layoutSidebar(gtx layout.Context) layout.Dimensions {
 	width := gtx.Dp(unit.Dp(220))
 	gtx.Constraints.Min.X = width
@@ -132,7 +132,7 @@ func (ui *DesktopUI) layoutSettingsNavigation(gtx layout.Context) layout.Dimensi
 }
 
 // layoutSettingsSubmenu renders the Settings destinations directly beneath the expanded Settings header.
-// Brand profile and Connections select their existing pages; the Sage item persists the temporary listener opt-in and renders its latest enable/disable diagnostic inline, while updates remain asynchronous.
+// Brand profile, Connections, and Cello policy file open their pages. The Sage listener toggle shows its diagnostic inline, and update checks run asynchronously.
 func (ui *DesktopUI) layoutSettingsSubmenu(gtx layout.Context) layout.Dimensions {
 	if !ui.settingsMenuOpen {
 		return layout.Dimensions{}
@@ -143,6 +143,10 @@ func (ui *DesktopUI) layoutSettingsSubmenu(gtx layout.Context) layout.Dimensions
 	}
 	if ui.settingsConnections.Clicked(gtx) {
 		ui.selectedTab = connectionsTab
+		ui.invalidate()
+	}
+	if ui.settingsCelloPolicy.Clicked(gtx) {
+		ui.selectedTab = celloPolicyTab
 		ui.invalidate()
 	}
 	if ui.sageFulfillmentToggle.Clicked(gtx) {
@@ -157,6 +161,9 @@ func (ui *DesktopUI) layoutSettingsSubmenu(gtx layout.Context) layout.Dimensions
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return ui.layoutSettingsSubmenuItem(gtx, &ui.settingsConnections, "Connections")
+		}),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return ui.layoutSettingsSubmenuItem(gtx, &ui.settingsCelloPolicy, "Cello policy file")
 		}),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			label := "Enable Sage fulfillment integration"
@@ -208,6 +215,8 @@ func (ui *DesktopUI) layoutActivePage(gtx layout.Context) layout.Dimensions {
 		return ui.layoutBrands(gtx)
 	case payoutsTab:
 		return ui.layoutPayouts(gtx)
+	case celloPolicyTab:
+		return ui.layoutCelloPolicySettings(gtx)
 	default:
 		return ui.layoutOrders(gtx)
 	}

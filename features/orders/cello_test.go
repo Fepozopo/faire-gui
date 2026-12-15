@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"math"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -15,32 +16,46 @@ func celloOrder(company string, items ...faire.OrderItem) faire.Order {
 	return faire.Order{Address: &faire.Address{CompanyName: &company}, RetailerID: faire.Ptr(faire.RetailerID("MILK")), Items: items}
 }
 
-// TestCelloReviewMatchesShippingCompany checks exact normalized matches, exclusions, and the brand gate.
+// starterCelloPolicies loads the editable starter file to verify it preserves matching and review behavior.
+func starterCelloPolicies(t *testing.T) *CelloPolicies {
+	t.Helper()
+	path, err := filepath.Abs("cello_policies.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies, err := LoadCelloPolicies(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return policies
+}
+
+// TestCelloReviewMatchesShippingCompany checks exact normalized matches and exclusions.
 func TestCelloReviewMatchesShippingCompany(t *testing.T) {
+	policies := starterCelloPolicies(t)
 	for _, tc := range []struct {
-		brand, company string
-		want           int
+		company string
+		want    int
 	}{
-		{"b_9yilp4yy", " \tBOOKS  &\n Bookshelves ", 1},
-		{"b_9yilp4yy", "Floral Inspirations", 1},
-		{"b_9yilp4yy", "Floral Inspiration", 1},
-		{"b_9yilp4yy", "Floral  Inspiratio", 0},
-		{"b_9yilp4yy", "Pen Pals Stationery", 1},
-		{"b_9yilp4yy", "NiLu", 0},
-		{"b_9yilp4yy", "Milk Shop", 0},
-		{"b_9yilp4yy", "", 0},
-		{"b_22rl4c1962", "MILK", 0},
+		{" \tBOOKS  &\n Bookshelves ", 1},
+		{"Floral Inspirations", 1},
+		{"Floral Inspiration", 1},
+		{"Floral  Inspiratio", 0},
+		{"Pen Pals Stationery", 1},
+		{"NiLu", 0},
+		{"Milk Shop", 0},
+		{"", 0},
 	} {
-		review := ReviewCello(faire.BrandID(tc.brand), []faire.Order{celloOrder(tc.company)})
+		review := policies.Review([]faire.Order{celloOrder(tc.company)})
 		if len(review) != tc.want {
-			t.Errorf("brand %s, company %q: got %d entries, want %d", tc.brand, tc.company, len(review), tc.want)
+			t.Errorf("company %q: got %d entries, want %d", tc.company, len(review), tc.want)
 		}
 	}
 }
 
 // TestCelloUsuallyOrdersHasNoDefaults verifies that a name-only account gets a reminder without a note or price proposal.
 func TestCelloUsuallyOrdersHasNoDefaults(t *testing.T) {
-	entries := ReviewCello("b_9yilp4yy", []faire.Order{celloOrder("Pen Pals Stationery")})
+	entries := starterCelloPolicies(t).Review([]faire.Order{celloOrder("Pen Pals Stationery")})
 	if len(entries) != 1 || entries[0].Policy != CelloUsuallyOrders || entries[0].Note != "" || entries[0].Lines[0].ProposedPrice != nil {
 		t.Fatalf("Pen Pals Stationery: want optional reminder without a note or price proposal, got %+v", entries)
 	}
@@ -48,6 +63,7 @@ func TestCelloUsuallyOrdersHasNoDefaults(t *testing.T) {
 
 // TestCelloReviewSummarizesOrderedUnits checks that all non-CELLO quantities count once and incomplete totals are not reported as complete.
 func TestCelloReviewSummarizesOrderedUnits(t *testing.T) {
+	policies := starterCelloPolicies(t)
 	card := faire.OrderItem{SKU: faire.Ptr("CARD"), Quantity: faire.Ptr(int64(6))}
 	box := faire.OrderItem{SKU: faire.Ptr("BOX"), ProductName: faire.Ptr("Boxed set of 10"), Quantity: faire.Ptr(int64(12))}
 	cello := faire.OrderItem{SKU: faire.Ptr("CELLO"), Quantity: faire.Ptr(int64(3))}
@@ -65,7 +81,7 @@ func TestCelloReviewSummarizesOrderedUnits(t *testing.T) {
 		{"sum overflows", []faire.OrderItem{card, {Quantity: faire.Ptr(int64(math.MaxInt64))}}, nil, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			entry := ReviewCello("b_9yilp4yy", []faire.Order{celloOrder("MILK", tc.items...)})[0]
+			entry := policies.Review([]faire.Order{celloOrder("MILK", tc.items...)})[0]
 			var got, want any
 			if entry.OrderedUnits != nil {
 				got = *entry.OrderedUnits
@@ -82,6 +98,7 @@ func TestCelloReviewSummarizesOrderedUnits(t *testing.T) {
 
 // TestCelloReviewSuggestsPolicyPrice checks approved new and existing free and paid CSV lines using the price shown in review.
 func TestCelloReviewSuggestsPolicyPrice(t *testing.T) {
+	policies := starterCelloPolicies(t)
 	card := faire.OrderItem{SKU: faire.Ptr("CARD"), Quantity: faire.Ptr(int64(7))}
 	cello := faire.OrderItem{SKU: faire.Ptr("CELLO"), Quantity: faire.Ptr(int64(3)), Price: &faire.Money{AmountMinor: faire.Ptr(int64(37))}}
 	for _, tc := range []struct {
@@ -96,7 +113,7 @@ func TestCelloReviewSuggestsPolicyPrice(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := []faire.Order{celloOrder(tc.company, tc.items...)}
-			line := ReviewCello("b_9yilp4yy", source)[0].Lines[0]
+			line := policies.Review(source)[0].Lines[0]
 			if line.ProposedPrice == nil {
 				t.Fatal("expected a price suggestion")
 			}
@@ -115,6 +132,7 @@ func TestCelloReviewSuggestsPolicyPrice(t *testing.T) {
 
 // TestCelloReviewManualCases ensures note-only policies and exceptional orders receive no unsupported price suggestions or data loss.
 func TestCelloReviewManualCases(t *testing.T) {
+	policies := starterCelloPolicies(t)
 	card := faire.OrderItem{SKU: faire.Ptr("CARD"), Quantity: faire.Ptr(int64(2))}
 	line := faire.OrderItem{SKU: faire.Ptr("CELLO"), Quantity: faire.Ptr(int64(3)), Price: &faire.Money{AmountMinor: faire.Ptr(int64(42))}}
 	for company, note := range map[string]string{
@@ -125,14 +143,14 @@ func TestCelloReviewManualCases(t *testing.T) {
 		"Fresh Pick'd":        "Send headers in separate envelopes.",
 		"Kariella":            "Does not order cello but messages.",
 	} {
-		entries := ReviewCello("b_9yilp4yy", []faire.Order{celloOrder(company, card, line)})
+		entries := policies.Review([]faire.Order{celloOrder(company, card, line)})
 		if len(entries) != 1 || entries[0].Policy != CelloManual || entries[0].Note != note || entries[0].Lines[0].ProposedPrice != nil {
 			t.Errorf("%s: expected manual review with note %q and no proposal, got %+v", company, note, entries)
 		}
 	}
 	missingPrice := line
 	missingPrice.Price = &faire.Money{}
-	entry := ReviewCello("b_9yilp4yy", []faire.Order{celloOrder("Open House", card, missingPrice)})[0]
+	entry := policies.Review([]faire.Order{celloOrder("Open House", card, missingPrice)})[0]
 	if entry.ManualIssue == "" || entry.Lines[0].ProposedPrice != nil {
 		t.Fatalf("missing paid price did not require a decision: %+v", entry)
 	}
@@ -142,7 +160,7 @@ func TestCelloReviewManualCases(t *testing.T) {
 	second := line
 	second.Price = &faire.Money{AmountMinor: faire.Ptr(int64(53))}
 	source := []faire.Order{celloOrder("MILK", line, card, second)}
-	entry = ReviewCello("b_9yilp4yy", source)[0]
+	entry = policies.Review(source)[0]
 	if len(entry.Lines) != 2 || entry.ManualIssue == "" || entry.Lines[0].ProposedPrice != nil || entry.Lines[1].ProposedPrice != nil {
 		t.Fatalf("multiple lines received an automatic change: %+v", entry)
 	}
@@ -184,7 +202,7 @@ func TestCelloReviewExportsEditedValues(t *testing.T) {
 	order := celloOrder("Open House", card, cello)
 	order.PayoutCosts = &faire.PayoutCosts{TotalPayout: &faire.Money{AmountMinor: faire.Ptr(int64(1134))}, SubtotalAfterBrandDiscounts: &faire.Money{AmountMinor: faire.Ptr(int64(1234))}}
 	source := []faire.Order{order}
-	line := ReviewCello("b_9yilp4yy", source)[0].Lines[0]
+	line := starterCelloPolicies(t).Review(source)[0].Lines[0]
 	for _, invalid := range [][2]string{{"", "0.01"}, {"-1", "0.25"}, {"1.0", "0.25"}, {"9223372036854775808", "0.25"}, {"1", "0.251"}, {"1", "-0.01"}, {"1", "1e2"}, {"1", "."}, {"1", "92233720368547758.08"}} {
 		if _, err := line.ParseEdit(invalid[0], invalid[1]); err == nil {
 			t.Errorf("unexpectedly accepted quantity %q and price %q", invalid[0], invalid[1])

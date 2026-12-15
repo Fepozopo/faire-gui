@@ -1,14 +1,13 @@
 package orders
 
 import (
-	_ "embed"
 	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
-
-	"github.com/Fepozopo/faire-gui/faire"
 )
-
-const bscBrandID faire.BrandID = "b_9yilp4yy"
 
 // CelloPolicy describes why an account is flagged for cello review.
 type CelloPolicy string
@@ -35,14 +34,29 @@ type celloAccountPolicy struct {
 	note   string
 }
 
-//go:embed cello_policies.json
-var celloPolicyJSON []byte
+// CelloPolicies is a read-only snapshot of the rules for BSC order review, keyed by normalized shipping company.
+type CelloPolicies struct {
+	accounts map[string]celloAccountPolicy
+}
 
-var celloPolicies = loadCelloPolicies()
+// LoadCelloPolicies reads and validates the policy JSON at an absolute file path.
+// It returns a snapshot suitable for concurrent reviews, or an error without partial rules.
+func LoadCelloPolicies(path string) (*CelloPolicies, error) {
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("choose an absolute file path, not a web link")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("the path must point to a regular JSON file")
+	}
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
 
-// loadCelloPolicies returns the bundled rules keyed by normalized shipping company, retaining notes only for manual review.
-// Duplicate and empty names are configuration errors.
-func loadCelloPolicies() map[string]celloAccountPolicy {
 	var data struct {
 		Free   []string `json:"required_free"`
 		Paid   []string `json:"required_paid"`
@@ -52,31 +66,42 @@ func loadCelloPolicies() map[string]celloAccountPolicy {
 			Note string `json:"note"`
 		} `json:"manual_review"`
 	}
-	if err := json.Unmarshal(celloPolicyJSON, &data); err != nil {
-		panic("invalid bundled cello policies: " + err.Error())
+	// Reject misspelled fields and missing lists rather than silently omitting accounts from review.
+	if err := json.Unmarshal(contents, &data, json.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("decode cello policies: %w", err)
 	}
-	policies := make(map[string]celloAccountPolicy, len(data.Free)+len(data.Paid)+len(data.Manual)+len(data.Usual))
-	// Reject ambiguous policies rather than letting a later row silently override an account.
-	add := func(name string, policy CelloPolicy, note string) {
+	if data.Free == nil || data.Paid == nil || data.Manual == nil || data.Usual == nil {
+		return nil, errors.New("required_free, required_paid, manual_review, and usually_orders must each be JSON arrays (use [] for an empty list)")
+	}
+	accounts := make(map[string]celloAccountPolicy, len(data.Free)+len(data.Paid)+len(data.Manual)+len(data.Usual))
+	// add rejects ambiguous policies rather than letting a later row silently override an account.
+	add := func(name string, policy CelloPolicy, note string) error {
 		key := normalizeCelloCompany(name)
-		if _, exists := policies[key]; exists || key == "" {
-			panic("duplicate or empty bundled cello policy name: " + name)
+		if key == "" {
+			return fmt.Errorf("empty account name in %s", policy)
 		}
-		policies[key] = celloAccountPolicy{policy, note}
+		if _, exists := accounts[key]; exists {
+			return fmt.Errorf("duplicate cello policy for account %q", name)
+		}
+		accounts[key] = celloAccountPolicy{policy, note}
+		return nil
 	}
-	for _, name := range data.Free {
-		add(name, CelloRequiredFree, "")
-	}
-	for _, name := range data.Paid {
-		add(name, CelloRequiredPaid, "")
+	for _, group := range []struct {
+		names  []string
+		policy CelloPolicy
+	}{{data.Free, CelloRequiredFree}, {data.Paid, CelloRequiredPaid}, {data.Usual, CelloUsuallyOrders}} {
+		for _, name := range group.names {
+			if err := add(name, group.policy, ""); err != nil {
+				return nil, err
+			}
+		}
 	}
 	for _, item := range data.Manual {
-		add(item.Name, CelloManual, item.Note)
+		if err := add(item.Name, CelloManual, item.Note); err != nil {
+			return nil, err
+		}
 	}
-	for _, name := range data.Usual {
-		add(name, CelloUsuallyOrders, "")
-	}
-	return policies
+	return &CelloPolicies{accounts: accounts}, nil
 }
 
 // normalizeCelloCompany folds case and whitespace only; spelling and punctuation must match exactly.
