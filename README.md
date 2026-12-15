@@ -110,7 +110,7 @@ On Windows, **Browse** opens the native Windows file picker directly; it does no
 
 CSV exports are written to the current user’s Downloads directory. You can export New orders, Backordered orders, or rows selected in the table. CSV headers are optional.
 
-**Include raw JSON** is off by default. When selected, the app saves a same-named `.json` file beside the CSV in a timestamped folder under the current user’s Downloads. The file is a JSON array of the original Faire order responses in request order: one entry per list page for New or Backordered exports, or one per order for selected exports. It includes fields not present in the CSV and may contain private customer and shipping details. It does not include CSV-only cello edits.
+**Include raw JSON** is off by default. When selected, the app saves a same-named `.json` file beside the CSV in a timestamped folder under the current user’s Downloads. The file is a JSON array of the original Faire order responses in request order: one entry per list page for New or Backordered exports, or one per order for selected exports. It includes fields not present in the CSV. It does not include CSV-only cello edits.
 
 Packing-slip PDFs are an optional, explicit export choice. You can request them while exporting a CSV or use **Print packing slips** for selected rows without creating a CSV:
 

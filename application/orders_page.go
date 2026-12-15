@@ -563,7 +563,7 @@ func (ui *DesktopUI) layoutOrderExportMenu(gtx layout.Context) layout.Dimensions
 			}),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				return ui.layoutOrderExportOption(gtx, &ui.orders.view.includeRawJSONButton, dialog.options.IncludeRawJSON, "Include raw JSON", "Saves the full Faire order responses, including private order details, in a separate file beside the CSV.")
+				return ui.layoutOrderExportOption(gtx, &ui.orders.view.includeRawJSONButton, dialog.options.IncludeRawJSON, "Include raw JSON", "Saves the full Faire order responses in a separate file beside the CSV.")
 			}),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
