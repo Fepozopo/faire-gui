@@ -373,16 +373,16 @@ func (ui *DesktopUI) layoutShipDateModal(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// layoutShipDateCalendar renders one six-week calendar grid for the modal's mutable display month.
+// layoutShipDateCalendar renders the modal's six-week grid and marks the current local day.
 // Gio buttons are retained in Orders state, allowing each day to preserve its gesture identity between frames.
 func (ui *DesktopUI) layoutShipDateCalendar(gtx layout.Context) layout.Dimensions {
 	dialog := &ui.orders.view.shipDateDialog
+	today := calendarDay(time.Now())
 	if dialog.month.IsZero() {
-		dialog.month = calendarMonthStart(time.Now())
+		dialog.month = calendarMonthStart(today)
 	}
 	month := calendarMonthStart(dialog.month)
 	start := calendarGridStart(month)
-	today := calendarDay(time.Now())
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal, Alignment: layout.Middle}.Layout(gtx,
@@ -429,7 +429,8 @@ func (ui *DesktopUI) layoutShipDateCalendar(gtx layout.Context) layout.Dimension
 						calendarButtonIndex := buttonIndex
 						days = append(days, layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 							return layout.Inset{Top: unit.Dp(2), Right: unit.Dp(2), Bottom: unit.Dp(2), Left: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-								return calendarDateButton(gtx, ui.theme, &ui.orders.view.shipDateDayButtons[calendarButtonIndex], calendarDate, calendarDate.Month() == month.Month(), calendarDateEqual(dialog.selected, calendarDate), calendarDateValid)
+								return calendarDateButton(gtx, ui.theme, &ui.orders.view.shipDateDayButtons[calendarButtonIndex], calendarDate,
+									calendarDate.Month() == month.Month(), calendarDateEqual(today, calendarDate), calendarDateEqual(dialog.selected, calendarDate), calendarDateValid)
 							})
 						}))
 					}
@@ -441,9 +442,10 @@ func (ui *DesktopUI) layoutShipDateCalendar(gtx layout.Context) layout.Dimension
 	)
 }
 
-// calendarDateButton renders one compact calendar day with the same slate selected treatment as primary application actions.
-// button owns the day interaction, date provides the user-visible day number, inMonth mutes adjacent-month days, selected controls emphasis, and enabled prevents choosing past dates.
-func calendarDateButton(gtx layout.Context, theme *material.Theme, button *widget.Clickable, date time.Time, inMonth, selected, enabled bool) layout.Dimensions {
+// calendarDateButton renders a day with an outline for today and a slate fill for selection.
+// button owns the day interaction, date supplies the label, inMonth mutes adjacent-month days,
+// and enabled determines whether the day can be chosen.
+func calendarDateButton(gtx layout.Context, theme *material.Theme, button *widget.Clickable, date time.Time, inMonth, today, selected, enabled bool) layout.Dimensions {
 	background, textColor := cardBackground, mutedTextColor
 	if !enabled {
 		background, textColor = disabledButtonColor, disabledButtonTextColor
@@ -452,8 +454,16 @@ func calendarDateButton(gtx layout.Context, theme *material.Theme, button *widge
 	} else if !inMonth {
 		textColor = disabledButtonTextColor
 	}
+	border := panelBorderColor
+	if today {
+		border = primaryButtonColor
+		if selected {
+			// Keep today's outline visible against the slate selection fill.
+			border = selectionBarColor
+		}
+	}
 	child := func(gtx layout.Context) layout.Dimensions {
-		return outlinedPanel(gtx, background, panelBorderColor, func(gtx layout.Context) layout.Dimensions {
+		return outlinedPanel(gtx, background, border, func(gtx layout.Context) layout.Dimensions {
 			return layout.Inset{Top: unit.Dp(8), Right: unit.Dp(2), Bottom: unit.Dp(8), Left: unit.Dp(2)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 				style := material.Body2(theme, itoa(date.Day()))
 				style.Color = textColor
