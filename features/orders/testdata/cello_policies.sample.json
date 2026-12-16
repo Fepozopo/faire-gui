@@ -1,0 +1,24 @@
+{
+  "required_free": [
+    "Example Card Shop",
+    "Example Books & Bindings"
+  ],
+  "required_paid": [
+    "Example Gift Store",
+    "Example Floral",
+    "Example Florals"
+  ],
+  "manual_review": [
+    {
+      "name": "Example Toy Shop",
+      "note": "Confirm packaging with the buyer."
+    },
+    {
+      "name": "Example Paper Shop",
+      "note": "Check the order notes before packing."
+    }
+  ],
+  "usually_orders": [
+    "Example Stationery"
+  ]
+}

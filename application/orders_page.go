@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gioui.org/font"
+	"gioui.org/io/key"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/op/clip"
@@ -172,7 +173,7 @@ func (ui *DesktopUI) handleOrdersControls(gtx layout.Context) {
 	if ui.orders.view.clearSearchButton.Clicked(gtx) {
 		ui.orders.view.search.SetText("")
 		ui.orders.view.searchActive = false
-		ui.orders.view.state.SelectedIDs = make(map[faire.OrderID]struct{})
+		ui.orders.view.state.ClearSelection()
 		ui.startOrdersLoad(ordersLoadLocalOnly)
 		ui.invalidate()
 	}
@@ -186,7 +187,7 @@ func (ui *DesktopUI) handleOrdersControls(gtx layout.Context) {
 		// An earlier value expands retained history after a complete all-pages refresh; a later value remains a local view boundary.
 		ui.orders.view.state.Query.UpdatedAtMin = updatedAtMin
 		ui.orders.view.searchActive = false
-		ui.orders.view.state.SelectedIDs = make(map[faire.OrderID]struct{})
+		ui.orders.view.state.ClearSelection()
 		ui.startOrdersLoad(ordersLoadManualRefresh)
 		ui.invalidate()
 	}
@@ -227,7 +228,7 @@ func (ui *DesktopUI) layoutOrderTabs(gtx layout.Context) layout.Dimensions {
 				return layout.Inset{Right: unit.Dp(20)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 					button := &ui.orders.view.statusTabs[index]
 					if button.Clicked(gtx) {
-						ui.orders.view.state.SelectedIDs = make(map[faire.OrderID]struct{})
+						ui.orders.view.state.ClearSelection()
 						if tab.state == nil {
 							ui.orders.view.state.SetIncludedStates(orders.KnownStates())
 						} else {
@@ -779,8 +780,9 @@ func (ui *DesktopUI) layoutOrdersHeader(gtx layout.Context) layout.Dimensions {
 	})
 }
 
-// layoutOrdersListItem renders selectable order rows with a full-width divider after every row.
-// gtx supplies the current frame, index selects a row or footer, and the returned dimensions render it; the nested order-number link underlines on hover and takes precedence so opening details does not change export selection, and the row control receives pointer feedback.
+// layoutOrdersListItem lays out the row at index (or the footer) in gtx and returns
+// its dimensions. Row clicks toggle selection or extend it with Shift; the nested
+// order-number link takes precedence so opening details never changes selection.
 func (ui *DesktopUI) layoutOrdersListItem(gtx layout.Context, index int) layout.Dimensions {
 	if index == len(ui.orders.view.state.Rows) {
 		return ui.layoutOrdersFooter(gtx)
@@ -791,8 +793,9 @@ func (ui *DesktopUI) layoutOrdersListItem(gtx layout.Context, index int) layout.
 	if detailControl.Clicked(gtx) {
 		ui.openOrder(row.ID)
 		ui.invalidate()
-	} else if rowControl.Clicked(gtx) {
-		ui.orders.view.state.ToggleSelection(row.ID)
+	} else if click, clicked := rowControl.Update(gtx); clicked {
+		// Gio's Clicked only reports a boolean; Update retains modifiers for range selection.
+		ui.orders.view.state.SelectRow(row.ID, click.Modifiers.Contain(key.ModShift))
 		ui.invalidate()
 	}
 	return clickableWithPointer(gtx, rowControl, func(gtx layout.Context) layout.Dimensions {

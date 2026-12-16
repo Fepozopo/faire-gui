@@ -295,7 +295,7 @@ func (ui *DesktopUI) layoutStatesDialog(gtx layout.Context) layout.Dimensions {
 	}
 	if ui.orders.view.applyStatesButton.Clicked(gtx) {
 		ui.orders.view.state.SetIncludedStates(mapKeys(ui.orders.view.pendingStates))
-		ui.orders.view.state.SelectedIDs = make(map[faire.OrderID]struct{})
+		ui.orders.view.state.ClearSelection()
 		ui.orders.view.searchActive = false
 		ui.orders.view.statesDialogOpen = false
 		ui.startOrdersLoad(ordersLoadLocalOnly)

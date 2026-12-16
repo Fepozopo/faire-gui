@@ -944,7 +944,7 @@ func (ui *DesktopUI) startOrdersDataAction(connectionID string, rebuild bool) {
 	ui.orders.view.state.Cursor = ""
 	ui.orders.view.state.Loaded = false
 	ui.orders.view.state.Loading = true
-	ui.orders.view.state.SelectedIDs = make(map[faire.OrderID]struct{})
+	ui.orders.view.state.ClearSelection()
 	ui.orders.view.state.Status = localDataActionStatus(rebuild)
 	ui.orders.startActiveDataAction(ordersLoadRequest{RequestID: requestID, ConnectionID: connectionID, State: state, Kind: ordersLoadRebuild}, rebuild)
 }

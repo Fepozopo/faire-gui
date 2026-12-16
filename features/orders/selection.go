@@ -1,13 +1,28 @@
 package orders
 
-import "github.com/Fepozopo/faire-gui/faire"
+import (
+	"slices"
 
-// ToggleSelection adds id to the selected-ID map or removes it when already
-// selected. Empty IDs are ignored because they cannot safely identify an order.
-func (s *State) ToggleSelection(id faire.OrderID) {
+	"github.com/Fepozopo/faire-gui/faire"
+)
+
+// SelectRow toggles the clicked order and anchors subsequent range selections to it.
+// If extend is true and both endpoints are loaded, it adds the inclusive range in
+// table order without moving the anchor or clearing other selections. Empty IDs are ignored.
+func (s *State) SelectRow(id faire.OrderID, extend bool) {
 	if id == "" {
 		return
 	}
+	if extend && s.selectionAnchor != "" {
+		// Resolve by ID against current rows because sorting and loading can move the anchor.
+		anchor := slices.IndexFunc(s.Rows, func(row Row) bool { return row.ID == s.selectionAnchor })
+		end := slices.IndexFunc(s.Rows, func(row Row) bool { return row.ID == id })
+		if anchor >= 0 && end >= 0 {
+			s.SelectVisible(s.Rows[min(anchor, end) : max(anchor, end)+1])
+			return
+		}
+	}
+	s.selectionAnchor = id
 	if s.SelectedIDs == nil {
 		s.SelectedIDs = make(map[faire.OrderID]struct{})
 	}
@@ -32,12 +47,11 @@ func (s *State) SelectVisible(rows []Row) {
 	}
 }
 
-// ClearSelection removes every selected order while preserving the initialized
-// map for the next interaction and for callers that retain a map reference.
+// ClearSelection removes every selected order and forgets the range anchor.
+// It preserves the selection map for reuse on the next interaction.
 func (s *State) ClearSelection() {
-	for id := range s.SelectedIDs {
-		delete(s.SelectedIDs, id)
-	}
+	clear(s.SelectedIDs)
+	s.selectionAnchor = ""
 }
 
 // IsSelected reports whether id is currently selected for an orders bulk action.

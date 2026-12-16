@@ -746,7 +746,7 @@ func (ui *DesktopUI) returnToOrdersTableAfterSageCancellation() {
 	ui.orders.view.resetShipmentForm()
 	ui.orders.view.search.SetText("")
 	ui.orders.view.searchActive = false
-	ui.orders.view.state.SelectedIDs = make(map[faire.OrderID]struct{})
+	ui.orders.view.state.ClearSelection()
 	ui.startOrdersLoad(ordersLoadLocalOnly)
 	ui.invalidate()
 }

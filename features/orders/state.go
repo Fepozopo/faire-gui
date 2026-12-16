@@ -43,7 +43,8 @@ type ServerQuery struct {
 // State is the Gio-free state for the orders list. Rows, selection, and TableSort
 // contain only safe display identifiers and values, allowing callers to cache this
 // state without retaining raw API responses or sensitive order details. TableSort
-// controls local row ordering independently from the server-side Query.
+// controls local row ordering independently from the server-side Query. Range
+// selection uses an order ID as its anchor so it follows the row after reordering.
 type State struct {
 	StatusTab      StatusTab
 	IncludedStates map[faire.OrderState]struct{}
@@ -56,6 +57,8 @@ type State struct {
 	Cursor         string
 	Loaded         bool
 	CacheKey       string
+
+	selectionAnchor faire.OrderID
 }
 
 // NewState returns an orders state that initially includes all supported orders,
